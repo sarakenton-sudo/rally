@@ -1,4 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { aiRequestGate } from '../_shared/aiConsent.ts';
 import { dateContext } from '../_shared/dates.ts';
 
 const CLAUDE_API_KEY = Deno.env.get('CLAUDE_API_KEY') ?? '';
@@ -43,6 +44,9 @@ serve(async (req: Request) => {
   }
 
   try {
+    // AI consent (00111): signed-in user who allowed AI, once enforcement is on.
+    const denied = await aiRequestGate(req);
+    if (denied) return denied;
     const { text } = await req.json();
 
     if (!text || typeof text !== 'string' || text.trim().length === 0) {
