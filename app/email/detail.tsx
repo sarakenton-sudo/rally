@@ -9,6 +9,8 @@ import { useSeasonStore } from '@/stores/useSeasonStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { updateTournament as updateTournamentDB, insertHotelBooking, insertFlightBooking, updateFlightBooking, updateHotelBooking } from '@/hooks/useSupabaseData';
 import { useAuth } from '@/providers/AuthProvider';
+import { useAiConsent } from '@/hooks/useAiConsent';
+import { callAiFunction } from '@/lib/aiConsent';
 import { useIconColors } from '@/lib/colors';
 import type { Tournament } from '@/types/database';
 import { trackEvent } from '@/lib/track-event';
@@ -333,6 +335,7 @@ export default function EmailDetailScreen() {
   const updateTournamentStore = useSeasonStore((s) => s.updateTournament);
   const updateForwardedEmail = useSeasonStore((s) => s.updateForwardedEmail);
   const { user } = useAuth();
+  const ai = useAiConsent(); // asks before re-reading an email with Anthropic
   const [showFullBody, setShowFullBody] = useState(false);
   const [appliedUpdates, setAppliedUpdates] = useState<Set<string>>(new Set());
   const [overrideMatch, setOverrideMatch] = useState<string>('');
@@ -717,7 +720,8 @@ export default function EmailDetailScreen() {
   };
 
   const handleExtractSchedule = async () => {
-    if (isSupabaseConfigured && user) {
+    // AI off ("Not now") → paste screen with its local parser / manual entry.
+    if (isSupabaseConfigured && user && (await ai.ensure({ askIfDeclined: true }))) {
       try {
         const { data, error } = await supabase.functions.invoke('extract-schedule', {
           body: { text: `Subject: ${email.subject}\n\n${email.body_text}` },
@@ -743,22 +747,14 @@ export default function EmailDetailScreen() {
 
   const handleReExtract = async () => {
     if (!isSupabaseConfigured || !user) return;
+    if (!(await ai.ensure({ askIfDeclined: true }))) return; // AI off: nothing is sent
     setIsReExtracting(true);
     try {
-      // Call classify-email edge function directly via fetch (avoids supabase client overhead)
-      const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
-      const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/classify-email`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: email.from_address,
-          subject: email.subject,
-          body: cleanEmailBody(email.body_text ?? '').slice(0, 8000),
-        }),
+      // classify-email as the signed-in user (the server checks AI consent)
+      const response = await callAiFunction('classify-email', {
+        from: email.from_address,
+        subject: email.subject,
+        body: cleanEmailBody(email.body_text ?? '').slice(0, 8000),
       });
 
       if (!response.ok) {
@@ -1200,6 +1196,7 @@ export default function EmailDetailScreen() {
           )}
         </View>
       </ScrollView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }
