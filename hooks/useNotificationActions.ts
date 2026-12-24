@@ -77,6 +77,9 @@ export function useNotificationActions() {
           guest_ids: invited,
           title,
           body,
+          // Admin template 'tournament_reminder' (notification_templates) rewords it.
+          slug: 'tournament_reminder',
+          vars: { tournament_name: tournament.name, location_city: tournament.location_city },
           data: { tournamentId: tournament.id },
         },
       });
@@ -100,6 +103,8 @@ export function useNotificationActions() {
           tournament_id: tournament.id,
           title,
           body,
+          slug: 'cancellation_deadline',
+          vars: { hotel_name: hotelName, tournament_name: tournament.name, deadline },
           data: { tournamentId: tournament.id },
         },
       });
