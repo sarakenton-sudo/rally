@@ -898,7 +898,7 @@ export interface UnpaidLesson {
 /** Confirmed lessons not yet paid (excludes in-app charges in flight), oldest first. */
 export async function fetchUnpaidLessons(coachId: string): Promise<UnpaidLesson[]> {
   const { data } = await (supabase.from('bookings') as any)
-    .select('id, price_cents, payment_status, last_charge_error, athletes(first_name, last_name), slots(starts_at, ends_at)')
+    .select('id, price_cents, payment_status, last_charge_error, athletes(first_name, last_name), slots!bookings_slot_id_fkey(starts_at, ends_at)')
     .eq('coach_id', coachId)
     .in('status', ['confirmed', 'completed'])
     .in('payment_status', ['pending', 'authorized', 'failed']);

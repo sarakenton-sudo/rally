@@ -233,7 +233,7 @@ serve(async (req: Request) => {
       id, parent_user_id, price_cents, created_at, reminder_sent_24h, reminder_sent_2h, coach_reminder_sent, athlete_reminder_sent,
       coaches(id, user_id, display_name, default_timezone, last_summary_date),
       athletes(first_name, user_id),
-      slots!inner(id, starts_at, facilities(label))
+      slots!bookings_slot_id_fkey!inner(id, starts_at, facilities(label))
     `)
     .eq('status', 'confirmed')
     .gt('slots.starts_at', now.toISOString())
@@ -349,7 +349,7 @@ serve(async (req: Request) => {
     .select(`
       id, status, payment_status, price_cents, charge_due_at, unpaid_nudge_count,
       coaches(id, user_id, default_timezone, last_unpaid_nudge_date),
-      slots!inner(ends_at)
+      slots!bookings_slot_id_fkey!inner(ends_at)
     `)
     .in('status', ['confirmed', 'completed'])
     .in('payment_status', ['pending', 'authorized', 'failed'])
@@ -394,7 +394,7 @@ serve(async (req: Request) => {
       id, price_cents,
       coaches(id, user_id, default_timezone, last_week_ahead_date, last_tomorrow_date),
       athletes(first_name),
-      slots!inner(id, starts_at, facility_status)
+      slots!bookings_slot_id_fkey!inner(id, starts_at, facility_status)
     `)
     .eq('status', 'confirmed')
     .gt('slots.starts_at', now.toISOString())

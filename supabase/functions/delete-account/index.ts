@@ -41,10 +41,10 @@ serve(async (req) => {
 
   // 1. Upcoming confirmed lessons block deletion (families/coaches would be left hanging).
   const { data: coach } = await admin.from('coaches').select('id').eq('user_id', uid).maybeSingle();
-  const { data: asParent } = await admin.from('bookings').select('id, slots!inner(starts_at)')
+  const { data: asParent } = await admin.from('bookings').select('id, slots!bookings_slot_id_fkey!inner(starts_at)')
     .eq('parent_user_id', uid).eq('status', 'confirmed').gt('slots.starts_at', now).limit(1);
   const { data: asCoach } = coach
-    ? await admin.from('bookings').select('id, slots!inner(starts_at)').eq('coach_id', coach.id).eq('status', 'confirmed').gt('slots.starts_at', now).limit(1)
+    ? await admin.from('bookings').select('id, slots!bookings_slot_id_fkey!inner(starts_at)').eq('coach_id', coach.id).eq('status', 'confirmed').gt('slots.starts_at', now).limit(1)
     : { data: [] as unknown[] };
   if ((asParent?.length ?? 0) + (asCoach?.length ?? 0) > 0) {
     return json({ error: 'You have upcoming lessons. Cancel them first, then delete your account.' }, 409);

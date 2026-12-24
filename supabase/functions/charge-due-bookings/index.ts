@@ -42,7 +42,7 @@ serve(async (req: Request) => {
       id, request_id, parent_user_id, price_cents, charge_attempts, stripe_charge_id,
       coaches(id, display_name, stripe_account_id, stripe_charges_enabled, fee_handling),
       athletes(first_name),
-      slots(starts_at)
+      slots!bookings_slot_id_fkey(starts_at)
     `)
     .eq('status', 'confirmed')
     .in('payment_status', ['pending', 'failed'])
