@@ -13,10 +13,11 @@
 --   * coach_create_booking() never schedules an in-app charge while off.
 --   * Backfill: clear scheduled charges on bookings nothing was charged for.
 --   * Platform Terms + default release: RallyHUB doesn't process payments.
---     Bumps every coach's policies_updated_at so families re-accept.
+--     Bumps policies_updated_at for coaches with a current acceptance signed on
+--     the old platform text, so those families re-accept on their next request.
 --
--- Idempotent; paste into the SQL Editor (one transaction). Re-running re-bumps
--- policies_updated_at (families re-accept again) — run it once.
+-- Idempotent; paste into the SQL Editor (one transaction). Re-running is a
+-- no-op for the bump (old acceptances are already outdated after the first run).
 -- ============================================================
 
 ALTER TABLE platform_settings ADD COLUMN IF NOT EXISTS payments_enabled BOOLEAN NOT NULL DEFAULT false;
@@ -159,3 +160,61 @@ UPDATE bookings SET charge_due_at = NULL
  WHERE stripe_charge_id IS NULL
    AND payment_status IN ('pending', 'authorized')
    AND charge_due_at IS NOT NULL;
+
+-- ---- Default participant release (from 00069; only the last line changed) ----
+CREATE OR REPLACE FUNCTION default_coach_release()
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$ SELECT $t$PARTICIPANT RELEASE AND ASSUMPTION OF RISK — {{coach}}
+
+Please read carefully. By accepting, you give up certain legal rights.
+
+1. Assumption of risk. Volleyball and athletic training involve inherent risks, including falls, collisions, being struck by a ball, sprains, fractures, concussions, and other injuries, some of which can be serious. I understand these risks and voluntarily choose to have the athlete participate.
+
+2. Fitness to participate. I confirm the athlete is physically able to participate and I will tell Coach about any condition that affects safe participation.
+
+3. Release. To the fullest extent allowed by law, I release {{coach}} ("Coach"), and the facilities used for lessons, from claims for injury, illness, or property loss arising from participation in lessons, except those caused by gross negligence or willful misconduct.
+
+4. Medical treatment. If the athlete needs medical attention and I cannot be reached, I authorize Coach to seek emergency medical treatment for the athlete, and I accept responsibility for its cost.
+
+5. Parent or guardian. If the athlete is under 18, I confirm I am the athlete's parent or legal guardian and I accept this release on the athlete's behalf and my own.
+
+6. Scope. This release covers all lessons, clinics, and camps booked with Coach through RallyHUB until I revoke it in writing or Coach issues a new version.
+
+7. Severability. If any part of this release is found unenforceable, the rest remains in effect.
+
+RallyHUB provides booking and scheduling tools, does not process payments, and is not a party to the coaching relationship.$t$ $$;
+
+-- ---- Platform terms for families (from 00069; sections 1 and 6 changed) ----
+CREATE OR REPLACE FUNCTION default_platform_terms()
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$ SELECT $t$RALLYHUB PLATFORM TERMS
+
+RallyHUB is operated by Quiet Standard Consulting LLC ("RallyHUB"). By booking a lesson through RallyHUB you agree:
+
+1. RallyHUB is a technology platform. It provides scheduling and messaging tools. RallyHUB does not provide coaching, instruction, supervision, or facilities, and is not a party to the agreement between you and the coach.
+
+2. Coaches are independent. Coaches are independent businesses, not employees, agents, or contractors of RallyHUB. RallyHUB does not supervise or control how lessons are conducted.
+
+3. Verification. Any credential, certification, or background status shown on a coach's profile is provided by the coach or a third party. RallyHUB does not guarantee a coach's qualifications, conduct, or safety, and you are responsible for choosing a coach.
+
+4. Release and indemnity. To the fullest extent allowed by law, you release RallyHUB and its owners, officers, and employees from all claims arising from lessons, coaches, facilities, or participation, and you agree to indemnify and hold RallyHUB harmless from claims brought by you or the athlete arising from them.
+
+5. Limitation of liability. To the fullest extent allowed by law, RallyHUB is not liable for indirect, incidental, or consequential damages, and RallyHUB's total liability for any claim is limited to the fees RallyHUB received for the booking at issue.
+
+6. Payments. You pay the coach directly (for example cash, Venmo, or Zelle). RallyHUB does not process, hold, or refund payments; prices, payment timing, and refunds are between you and the coach and follow the coach's terms.
+
+7. Health information. The allergies, medical notes, and emergency contact you provide are shared with coaches you book so they can respond in an emergency. Keep them accurate.
+
+8. Disputes. Questions about a lesson go to the coach first. RallyHUB may help, but is not obligated to resolve disputes between families and coaches.$t$ $$;
+
+-- ---- Re-accept: outdate acceptances signed on the old platform text ----
+-- has_accepted_coach_policies() compares policy_acceptances.policies_version to
+-- coaches.policies_updated_at (per coach), so bumping it makes those families
+-- sign again on their next lesson request. Only coaches with a still-current
+-- acceptance on different platform text are bumped → re-running is a no-op.
+UPDATE coaches c
+   SET policies_updated_at = now()
+ WHERE EXISTS (
+     SELECT 1 FROM policy_acceptances pa
+      WHERE pa.coach_id = c.id
+        AND pa.policies_version >= c.policies_updated_at
+        AND pa.platform_text IS DISTINCT FROM default_platform_terms()
+ );
