@@ -5,7 +5,7 @@
 // JWT: the coach. Returns { emailed, email_status, pushed }.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { emailHtml, sendEmail } from '../_shared/templates.ts';
+import { emailHtml, sendEmail, renderNotification } from '../_shared/templates.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
@@ -44,9 +44,16 @@ serve(async (req) => {
     const { data: p } = await admin.from('coach_pending_clients').select('*').eq('id', body.pending_id).eq('coach_id', c.id).maybeSingle();
     if (!p) return json({ error: 'client not found' }, 404);
     const pc = p as any;
-    const subject = `${c.display_name} added ${pc.athlete_first_name} on RallyHUB`;
-    const text = `${c.display_name} uses RallyHUB to schedule lessons and keep waivers on file. Create your free account with this email address (${pc.parent_email}) and ${pc.athlete_first_name} will already be connected, so you can see open times and book.`;
-    const r = await sendEmail(SENDGRID_API_KEY, pc.parent_email, subject, emailHtml(text, { label: 'Create my free account', url: `${SITE}/auth?signup=true` },
+    // Admin template 'coach_client_invite' (notification_templates); built-in wording is the fallback.
+    const tpl = await renderNotification(admin, 'coach_client_invite', {
+      coach: c.display_name, athlete: pc.athlete_first_name, parent_email: pc.parent_email, book_url: bookUrl,
+    }, {
+      title: `${c.display_name} added ${pc.athlete_first_name} on RallyHUB`,
+      body: `${c.display_name} uses RallyHUB to schedule lessons and keep waivers on file. Create your free account with this email address (${pc.parent_email}) and ${pc.athlete_first_name} will already be connected, so you can see open times and book.`,
+      channels: ['email'],
+    });
+    if (!tpl.email) return json({ emailed: false, email_status: 'off in admin', pushed: 0 });
+    const r = await sendEmail(SENDGRID_API_KEY, pc.parent_email, tpl.title, emailHtml(tpl.body, { label: 'Create my free account', url: `${SITE}/auth?signup=true` },
       `Prefer to look first? See ${c.display_name}'s open times: ${bookUrl}`));
     await admin.from('coach_pending_clients').update({ invited_at: new Date().toISOString() }).eq('id', pc.id);
     return json({ emailed: r === true, email_status: r === true ? 202 : r, pushed: 0 });
@@ -60,11 +67,16 @@ serve(async (req) => {
   const email = parent?.user?.email;
 
   if (body.action === 'welcome') {
-    const title = `${c.display_name} added you as a client`;
-    const text = `You're connected with ${c.display_name} on RallyHUB. See open times and book lessons from the app.`;
+    const tpl = await renderNotification(admin, 'coach_client_welcome', { coach: c.display_name }, {
+      title: `${c.display_name} added you as a client`,
+      body: `You're connected with ${c.display_name} on RallyHUB. See open times and book lessons from the app.`,
+      channels: ['push', 'email'],
+    });
+    if (tpl.source === 'off') return json({ emailed: false, email_status: 'off in admin', pushed: 0 });
+    const { title, body: text } = tpl;
     await admin.from('notification_log').insert({ user_id: parentId, notification_type: 'schedule_change', channel: 'push', message: `${title}. ${text}`, status: 'sent' });
-    const pushed = await pushTo(parentId, title, text, { type: 'coach_announcement', coachId: c.id });
-    const r = email ? await sendEmail(SENDGRID_API_KEY, email, title, emailHtml(text, { label: 'See open times', url: `${SITE}/coaching/${c.id}` })) : 'no email';
+    const pushed = tpl.push ? await pushTo(parentId, title, text, { type: 'coach_announcement', coachId: c.id }) : 0;
+    const r = !tpl.email ? 'email off in admin' : email ? await sendEmail(SENDGRID_API_KEY, email, title, emailHtml(text, { label: 'See open times', url: `${SITE}/coaching/${c.id}` })) : 'no email';
     return json({ emailed: r === true, email_status: r === true ? 202 : r, pushed });
   }
 
@@ -73,11 +85,16 @@ serve(async (req) => {
     if (!a) return json({ error: 'athlete not found' }, 404);
     const athlete = (a as any).first_name;
     const link = `${SITE}/coaching/sign?coachId=${c.id}&athleteId=${(a as any).id}`;
-    const title = `${c.display_name}: please sign for ${athlete}`;
-    const text = `${c.display_name} needs ${athlete}'s lesson terms and release signed before the next lesson. It takes a minute, and it stays on file.`;
+    const tpl = await renderNotification(admin, 'coach_signature_request', { coach: c.display_name, athlete }, {
+      title: `${c.display_name}: please sign for ${athlete}`,
+      body: `${c.display_name} needs ${athlete}'s lesson terms and release signed before the next lesson. It takes a minute, and it stays on file.`,
+      channels: ['push', 'email'],
+    });
+    if (tpl.source === 'off') return json({ emailed: false, email_status: 'off in admin', pushed: 0 });
+    const { title, body: text } = tpl;
     await admin.from('notification_log').insert({ user_id: parentId, notification_type: 'schedule_change', channel: 'push', message: `${title}. ${text}`, status: 'sent' });
-    const pushed = await pushTo(parentId, title, text, { type: 'sign_release', coachId: c.id, athleteId: (a as any).id });
-    const r = email ? await sendEmail(SENDGRID_API_KEY, email, title, emailHtml(text, { label: `Sign for ${athlete}`, url: link })) : 'no email';
+    const pushed = tpl.push ? await pushTo(parentId, title, text, { type: 'sign_release', coachId: c.id, athleteId: (a as any).id }) : 0;
+    const r = !tpl.email ? 'email off in admin' : email ? await sendEmail(SENDGRID_API_KEY, email, title, emailHtml(text, { label: `Sign for ${athlete}`, url: link })) : 'no email';
     return json({ emailed: r === true, email_status: r === true ? 202 : r, pushed });
   }
 

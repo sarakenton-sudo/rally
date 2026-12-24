@@ -25,6 +25,7 @@ export interface Rendered {
   body: string;
   push: boolean;
   email: boolean;
+  sms: boolean;
   /** 'template' = admin copy used; 'fallback' = built-in copy; 'off' = admin disabled it. */
   source: 'template' | 'fallback' | 'off';
 }
@@ -43,18 +44,17 @@ export function fillTemplate(tpl: string, vars: Vars): string {
     .trim();
 }
 
+const on = (channels: readonly string[]) => ({
+  push: channels.includes('push'), email: channels.includes('email'), sms: channels.includes('sms'),
+});
+
 export function applyTemplate(row: TemplateRow | null, vars: Vars, fallback: Fallback): Rendered {
-  if (!row) {
-    return {
-      title: fallback.title, body: fallback.body,
-      push: fallback.channels.includes('push'), email: fallback.channels.includes('email'), source: 'fallback',
-    };
-  }
-  if (row.is_active === false) return { title: '', body: '', push: false, email: false, source: 'off' };
+  if (!row) return { title: fallback.title, body: fallback.body, ...on(fallback.channels), source: 'fallback' };
+  if (row.is_active === false) return { title: '', body: '', push: false, email: false, sms: false, source: 'off' };
   const channels = (row.channels ?? fallback.channels) as string[];
   const title = fillTemplate(row.title_template, vars) || fallback.title;
   const body = fillTemplate(row.body_template, vars) || fallback.body;
-  return { title, body, push: channels.includes('push'), email: channels.includes('email'), source: 'template' };
+  return { title, body, ...on(channels), source: 'template' };
 }
 
 // ---- Loading (edge functions only) ----

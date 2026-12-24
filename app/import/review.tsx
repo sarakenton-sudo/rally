@@ -22,6 +22,7 @@ import { updateAdminConfig } from '@/hooks/useSupabaseData';
 import { currentSeasonLabel, seasonMatches } from '@/lib/seasons';
 import { insertTeamEvent } from '@/hooks/useSupabaseData';
 import { gameTitle, type ExtractedGame } from '@/lib/scheduleGames';
+import { toLocalYMD } from '@/lib/dates';
 
 const fmtGameDate = (ymd: string) => {
   const d = new Date(`${ymd}T12:00:00`);
@@ -402,12 +403,12 @@ export default function PasteReviewScreen() {
                   <DatePickerField
                     label="Start Date"
                     value={item.start_date ? (() => { const d = new Date(item.start_date + 'T12:00:00'); return isNaN(d.getTime()) ? null : d; })() : null}
-                    onChange={(d) => updateField(index, 'start_date', d ? d.toISOString().split('T')[0] : '')}
+                    onChange={(d) => updateField(index, 'start_date', d ? toLocalYMD(d) : '')}
                   />
                   <DatePickerField
                     label="End Date"
                     value={item.end_date ? (() => { const d = new Date(item.end_date + 'T12:00:00'); return isNaN(d.getTime()) ? null : d; })() : null}
-                    onChange={(d) => updateField(index, 'end_date', d ? d.toISOString().split('T')[0] : '')}
+                    onChange={(d) => updateField(index, 'end_date', d ? toLocalYMD(d) : '')}
                   />
                   <EditRow label="City" value={item.location_city} onChange={(v) => updateField(index, 'location_city', v)} placeholder="City, ST" />
                   <EditRow label="Venue" value={item.venue_name} onChange={(v) => updateField(index, 'venue_name', v)} placeholder="Venue name" />

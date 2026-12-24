@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { View, Text, ScrollView, Pressable, Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { View, Text, ScrollView, Pressable, Platform, Switch } from 'react-native';
 import { SafeAreaView } from '@/components/SafeAreaView';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,11 +8,29 @@ import { useSeasonStore } from '@/stores/useSeasonStore';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess, tapLight } from '@/lib/haptics';
 import { PLANS_INBOX_EMAIL } from '@/lib/config';
+import { useAuth } from '@/providers/AuthProvider';
+import { getAiConsent, setAiConsent, subscribeAiConsent, cachedAiConsent, type AiConsent } from '@/lib/aiConsent';
 
 export default function EmailConnectScreen() {
   const ic = useIconColors();
   const adminConfig = useSeasonStore((s) => s.adminConfig);
   const [copied, setCopied] = useState(false);
+  const { user } = useAuth();
+  // AI consent (00111): undefined = loading
+  const [aiOn, setAiOn] = useState<AiConsent | undefined>(cachedAiConsent(user?.id));
+  useEffect(() => {
+    if (!user) return;
+    const unsub = subscribeAiConsent(setAiOn);
+    getAiConsent(user.id).catch(() => {});
+    return unsub;
+  }, [user?.id]);
+  const toggleAi = async (v: boolean) => {
+    if (!user) return;
+    const before = aiOn;
+    setAiOn(v);
+    const { error } = await setAiConsent(user.id, v, 'settings');
+    if (error) setAiOn(before);
+  };
 
   const forwardAddress = adminConfig?.rally_forward_address || PLANS_INBOX_EMAIL;
 
@@ -68,7 +86,7 @@ export default function EmailConnectScreen() {
         <View className="bg-cream dark:bg-bark-light rounded-xl p-4 mb-4 border border-parchment dark:border-rally-900">
           {[
             { step: '1', icon: 'mail-outline' as const, text: 'Forward any travel or tournament email to the address above' },
-            { step: '2', icon: 'sparkles' as const, text: 'RALLY\'s AI reads the email and extracts key details' },
+            { step: '2', icon: 'sparkles' as const, text: 'If you allow it, AI from Anthropic (Claude) reads the email and pulls out key details' },
             { step: '3', icon: 'checkmark-circle' as const, text: 'Hotel bookings, flights, and tournament info auto-populate in your dashboard' },
           ].map((item, i) => (
             <View key={item.step} style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: i < 2 ? 16 : 0 }}>
@@ -80,6 +98,31 @@ export default function EmailConnectScreen() {
               </View>
             </View>
           ))}
+        </View>
+
+        {/* AI reading (00111) */}
+        <Text className="text-xs font-semibold text-stone dark:text-parchment uppercase tracking-wider mb-3 ml-1">
+          AI Reading
+        </Text>
+        <View className="bg-cream dark:bg-bark-light rounded-xl px-4 py-3 mb-4 border border-parchment dark:border-rally-900 flex-row items-center">
+          <View className="w-9 h-9 rounded-full items-center justify-center mr-3" style={{ backgroundColor: '#7c3aed15' }}>
+            <Ionicons name="sparkles" size={18} color="#7c3aed" />
+          </View>
+          <View className="flex-1 mr-3">
+            <Text className="text-sm font-medium text-bark dark:text-cream">Read with AI (Anthropic)</Text>
+            <Text className="text-xs text-stone mt-0.5">
+              Sends what you paste or forward to Anthropic (Claude) to pull out your booking details. Off: emails are still saved, and you can enter details yourself.
+            </Text>
+          </View>
+          <Switch
+            value={aiOn === true}
+            disabled={aiOn === undefined || !user}
+            onValueChange={toggleAi}
+            trackColor={{ false: '#D8E2EC', true: '#7DBDD9' }}
+            thumbColor={aiOn ? '#3B82B0' : '#FEFEFE'}
+            accessibilityLabel="Read pasted and forwarded text with AI from Anthropic"
+            testID="ai-consent-toggle"
+          />
         </View>
 
         {/* What to forward */}

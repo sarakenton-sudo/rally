@@ -13,6 +13,7 @@ import { updateTournament as updateTournamentDB } from '@/hooks/useSupabaseData'
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess } from '@/lib/haptics';
 import type { TournamentStatus } from '@/types/database';
+import { toLocalYMD } from '@/lib/dates';
 
 const STATUS_OPTIONS: TournamentStatus[] = ['upcoming', 'travel_needed', 'booked', 'complete'];
 const STATUS_LABELS: Record<TournamentStatus, string> = {
@@ -87,8 +88,8 @@ export default function EditTournamentScreen() {
     const updates = {
       name: name.trim(),
       location_city: locationCity.trim(),
-      start_date: startDate.toISOString().split('T')[0],
-      end_date: endDate.toISOString().split('T')[0],
+      start_date: toLocalYMD(startDate),
+      end_date: toLocalYMD(endDate),
       status: status as TournamentStatus,
       travel_required: travelRequired,
       venues,
@@ -96,8 +97,8 @@ export default function EditTournamentScreen() {
       ticket_system: ticketSystem.trim() || null,
       aes_tournament_id: aesTournamentId.trim() || null,
       schedule_link: scheduleLink.trim() || null,
-      schedule_available_date: scheduleAvailableDate ? scheduleAvailableDate.toISOString().split('T')[0] : null,
-      ticket_sales_date: ticketSalesDate ? ticketSalesDate.toISOString().split('T')[0] : null,
+      schedule_available_date: scheduleAvailableDate ? toLocalYMD(scheduleAvailableDate) : null,
+      ticket_sales_date: ticketSalesDate ? toLocalYMD(ticketSalesDate) : null,
     };
 
     try {

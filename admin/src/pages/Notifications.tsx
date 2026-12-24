@@ -21,10 +21,13 @@ interface TemplateRow {
 const col = createColumnHelper<TemplateRow>();
 
 // Section order when showing every category; anything else follows alphabetically.
-const CATEGORY_ORDER = ['lessons', 'tournament', 'travel', 'guest', 'email', 'system'];
+const CATEGORY_ORDER = ['lessons', 'family', 'fans', 'invites', 'email', 'tournament', 'travel', 'payments', 'guest', 'operator', 'system'];
 const CATEGORY_LABEL: Record<string, string> = {
-  lessons: 'Lessons', tournament: 'Tournament', travel: 'Travel', guest: 'Guest', email: 'Email', system: 'System',
+  lessons: 'Lessons', family: 'Family reminders', fans: 'Fans', invites: 'Invites', email: 'Email import',
+  tournament: 'Tournament', travel: 'Travel', payments: 'Payments', guest: 'Guest', operator: 'Operator (to you)', system: 'System',
 };
+// Every template fits on one page so category sections never split across pages.
+const PAGE_SIZE = 200;
 
 function groupByCategory(rows: TemplateRow[]): [string, TemplateRow[]][] {
   const groups = new Map<string, TemplateRow[]>();
@@ -58,7 +61,7 @@ const columns = [
   col.accessor('category', {
     header: 'Category',
     cell: (info) => (
-      <span className="capitalize text-sm">{info.getValue()}</span>
+      <span className="text-sm">{CATEGORY_LABEL[info.getValue()] ?? info.getValue()}</span>
     ),
   }),
   col.accessor('channels', {
@@ -97,6 +100,7 @@ export function Notifications() {
         category: categoryFilter || undefined,
         status: statusFilter || undefined,
         page,
+        pageSize: PAGE_SIZE,
       }),
     [channelFilter, categoryFilter, statusFilter, page]
   );
@@ -130,12 +134,9 @@ export function Notifications() {
           className="rounded-md border border-frost px-2 py-1.5 text-sm text-bark"
         >
           <option value="">All categories</option>
-          <option value="lessons">Lessons</option>
-          <option value="tournament">Tournament</option>
-          <option value="travel">Travel</option>
-          <option value="email">Email</option>
-          <option value="guest">Guest</option>
-          <option value="system">System</option>
+          {CATEGORY_ORDER.map((c) => (
+            <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>
+          ))}
         </select>
         <select
           value={statusFilter}
@@ -186,7 +187,7 @@ export function Notifications() {
             <span className="text-sm text-stone">Page {page + 1}</span>
             <button
               onClick={() => setPage((p) => p + 1)}
-              disabled={(data?.length ?? 0) < 50}
+              disabled={(data?.length ?? 0) < PAGE_SIZE}
               className="rounded border border-frost px-3 py-1 text-sm text-bark disabled:opacity-40"
             >
               Next

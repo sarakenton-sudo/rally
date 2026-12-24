@@ -4,13 +4,13 @@ import { supabase } from '@/lib/supabase';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import * as AppleAuthentication from 'expo-apple-authentication';
-import * as Crypto from 'expo-crypto';
+import { getAppleCredential, storeAppleAuthorizationCode, isAppleRelayEmail } from '@/lib/apple';
 import type { Session, User } from '@supabase/supabase-js';
 import type { UserProfile, AccountType } from '@/types/database';
 import { resetStores } from '@/lib/resetStores';
 import { applyPendingMarketing } from '@/lib/marketing';
-import { takeFanCode, acceptFanInvite } from '@/lib/fan';
+import { takeFanCode, acceptFanInvite, parseFanCode } from '@/lib/fan';
+import { takeInviteCode } from '@/lib/pendingInvite';
 
 interface AuthContextType {
   session: Session | null;
@@ -20,11 +20,14 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, accountType?: AccountType, fanCode?: string) => Promise<{ error: string | null }>;
   signInWithGoogle: (accountType?: AccountType) => Promise<{ error: string | null }>;
-  signInWithApple: (accountType?: AccountType) => Promise<{ error: string | null }>;
+  signInWithApple: (accountType?: AccountType) => Promise<{ error: string | null; isNewRelayUser?: boolean }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
-  acceptInvite: (code: string) => Promise<{ error: string | null }>;
+  /** Accepts a co-parent/athlete code (12 hex) or a fan code (8 chars). `fan` is true for a fan code. */
+  acceptInvite: (code: string) => Promise<{ error: string | null; fan?: boolean }>;
+  /** Re-reads the profile (role changes after joining as a fan). */
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -40,6 +43,7 @@ const AuthContext = createContext<AuthContextType>({
   resetPassword: async () => ({ error: null }),
   updatePassword: async () => ({ error: null }),
   acceptInvite: async () => ({ error: null }),
+  refreshProfile: async () => {},
 });
 
 export function useAuth() {
@@ -102,6 +106,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (fanCode) {
       const r = await acceptFanInvite(fanCode);
       if (!r.error) {
+        const { data: again } = await supabase.from('user_profiles').select('*').eq('id', userId).single();
+        if (again) profile = again as UserProfile;
+      }
+    }
+    // Invite code typed on the sign-in screen before Apple/Google (or email
+    // sign-in): applied now that the account exists. Same routing as
+    // acceptInvite: 8-character codes are fan invites, the rest athlete invites.
+    const invite = takeInviteCode();
+    if (invite) {
+      const r = invite.replace(/[^a-zA-Z0-9]/g, '').length === 8
+        ? await acceptFanInvite(invite)
+        : await (supabase.rpc as any)('accept_athlete_invite', { code: invite }).then(
+            ({ data: res, error: e }: any) => ({ error: e?.message ?? ((res as any)?.success ? null : (res as any)?.error ?? 'invite failed') }),
+          );
+      if (r.error) console.warn('[Auth] invite code not applied:', r.error);
+      else {
         const { data: again } = await supabase.from('user_profiles').select('*').eq('id', userId).single();
         if (again) profile = again as UserProfile;
       }
@@ -203,23 +223,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (accountType === 'coach') savePendingAccountType('coach');
     else clearPendingAccountType();
     try {
-      const rawNonce = Crypto.randomUUID();
-      const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
-      const cred = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-        nonce: hashedNonce,
-      });
-      if (!cred.identityToken) return { error: "Apple didn't return a sign-in token. Try again." };
-      const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: cred.identityToken, nonce: rawNonce });
+      const cred = await getAppleCredential();
+      if (!cred) return { error: "Apple didn't return a sign-in token. Try again." };
+      const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: cred.identityToken, nonce: cred.rawNonce });
       if (error) return { error: error.message };
-      const name = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(' ');
-      if (name && data.user) {
-        await (supabase.from('user_profiles') as any).update({ display_name: name }).eq('id', data.user.id).is('display_name', null);
+      // Keep Apple's refresh token server-side so account deletion can revoke it.
+      storeAppleAuthorizationCode(cred.authorizationCode);
+      if (cred.fullName && data.user) {
+        await (supabase.from('user_profiles') as any).update({ display_name: cred.fullName }).eq('id', data.user.id).is('display_name', null);
+        if (!data.user.user_metadata?.full_name) supabase.auth.updateUser({ data: { full_name: cred.fullName } }).catch(() => {});
       }
-      return { error: null };
+      // Brand-new account on a Hide My Email address: may be a duplicate of an existing login.
+      const isNew = !!data.user?.created_at && Date.now() - new Date(data.user.created_at).getTime() < 5 * 60 * 1000;
+      return { error: null, isNewRelayUser: isNew && isAppleRelayEmail(data.user?.email) };
     } catch (e: any) {
       if (e?.code === 'ERR_REQUEST_CANCELED') return { error: null }; // closed the sheet
       return { error: e?.message ?? 'Sign in with Apple failed' };
@@ -309,7 +325,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null };
   };
 
+  const refreshProfile = async () => {
+    if (session?.user) await fetchUserProfile(session.user.id);
+  };
+
   const acceptInvite = async (code: string) => {
+    // Fan codes are 8 letters/numbers; co-parent and athlete codes are 12 hex.
+    // A grandparent who signed up as a parent types their fan code here.
+    if (parseFanCode(code).length === 8) {
+      const r = await acceptFanInvite(code);
+      if (r.error) return { error: r.error };
+      await refreshProfile();
+      return { error: null, fan: true };
+    }
     const { data, error } = await supabase.rpc('accept_athlete_invite', { code });
     if (error) return { error: error.message };
     const result = data as { success: boolean; error?: string; message?: string };
@@ -322,7 +350,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, userProfile, isLoading, signIn, signUp, signInWithGoogle, signInWithApple, signOut, resetPassword, updatePassword, acceptInvite }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, userProfile, isLoading, signIn, signUp, signInWithGoogle, signInWithApple, signOut, resetPassword, updatePassword, acceptInvite, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

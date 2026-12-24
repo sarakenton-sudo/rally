@@ -21,7 +21,7 @@ serve(async (req: Request) => {
 
     const { data: b } = await supabaseAdmin
       .from('bookings')
-      .select('id, request_id, parent_user_id, athlete_id, status, payment_status, stripe_payment_intent_id, refunded_cents, amount_charged_cents, updated_at, coaches(user_id), slots(starts_at)')
+      .select('id, request_id, parent_user_id, athlete_id, status, payment_status, stripe_payment_intent_id, refunded_cents, amount_charged_cents, updated_at, coaches(user_id), slots!bookings_slot_id_fkey(starts_at)')
       .eq('id', booking_id)
       .maybeSingle();
     const bk = b as any;

@@ -119,6 +119,9 @@ export default function CoachDashboardScreen() {
             >
               <Text className="text-base font-semibold text-cream">Set up my coaching profile</Text>
             </Pressable>
+            <Pressable onPress={() => router.push('/settings/account')} className="mt-6 py-2" accessibilityLabel="Delete my account">
+              <Text className="text-xs font-semibold text-stone underline">Delete my account</Text>
+            </Pressable>
           </View>
         </ScrollView>
       ) : (
@@ -242,7 +245,10 @@ export default function CoachDashboardScreen() {
             </View>
           )}
 
-          {coachProfile.visibility === 'public' && !coachProfile.identity_verified && (
+          {/* identity_verified is set only by Stripe Connect KYC, and nothing in the app
+              sets SafeSport, so with payments off this could never clear (and
+              get_public_coach doesn't gate on it — the listing is already live). */}
+          {PAYMENTS_ENABLED && coachProfile.visibility === 'public' && !coachProfile.identity_verified && (
             <View className="bg-amber-50 dark:bg-amber-900/20 rounded-xl px-4 py-3 mb-4 flex-row items-start">
               <Ionicons name="alert-circle" size={18} color="#B8924A" style={{ marginTop: 1 }} />
               <Text className="text-xs text-amber-700 dark:text-amber-300 ml-2 flex-1">
@@ -332,6 +338,14 @@ export default function CoachDashboardScreen() {
             onPress={() => router.push('/coach/payments')}
           />) : null}
           <ShareWithCoaches fromName={coachProfile?.display_name} />
+          {/* Account: sign out / delete (App Store 5.1.1(v)) — coaches have no parent Settings */}
+          <DashRow
+            icon="person-outline"
+            color="#8FA8BF"
+            title="Delete my account"
+            subtitle="Your account, sign out, and deletion"
+            onPress={() => router.push('/settings/account')}
+          />
         </ScrollView>
       )}
     </SafeAreaView>

@@ -6,9 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useIconColors } from '@/lib/colors';
 import { extractTournamentDetails } from '@/lib/tournament-detail-parser';
 import type { ExtractedTournamentDetails } from '@/lib/tournament-detail-parser';
-
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+import { useAiConsent } from '@/hooks/useAiConsent';
+import { callAiFunction, aiConfigured } from '@/lib/aiConsent';
 
 export default function PasteTournamentDetailsScreen() {
   const { tournamentId } = useLocalSearchParams<{ tournamentId?: string }>();
@@ -16,6 +15,7 @@ export default function PasteTournamentDetailsScreen() {
   const [text, setText] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const ai = useAiConsent();
 
   const handleExtract = async () => {
     const trimmed = text.trim();
@@ -30,22 +30,10 @@ export default function PasteTournamentDetailsScreen() {
     try {
       let details: ExtractedTournamentDetails | null = null;
 
-      // Try AI extraction via edge function
-      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      // Try AI extraction via edge function (asks first; "Not now" → local parser)
+      if (aiConfigured && (await ai.ensure())) {
         try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 15000);
-          const resp = await fetch(`${SUPABASE_URL}/functions/v1/extract-tournament-details`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-              'apikey': SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ text: trimmed }),
-            signal: controller.signal,
-          });
-          clearTimeout(timeout);
+          const resp = await callAiFunction('extract-tournament-details', { text: trimmed }, { timeoutMs: 15000 });
           if (resp.ok) {
             const data = await resp.json();
             if (data?.details) details = data.details;
@@ -131,7 +119,7 @@ export default function PasteTournamentDetailsScreen() {
             <View className="flex-row items-start">
               <Ionicons name="sparkles" size={18} color="#3B82B0" />
               <Text className="text-sm text-rally-700 ml-2 flex-1">
-                Paste a tournament info email or coach message. AI will extract venue, ticket info, schedule links, and more.
+                Paste a tournament info email or coach message. With your OK, AI from Anthropic (Claude) pulls out venue, ticket info, schedule links, and more.
               </Text>
             </View>
           </View>
@@ -182,6 +170,7 @@ export default function PasteTournamentDetailsScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }

@@ -12,6 +12,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess } from '@/lib/haptics';
 import type { USAVProfile } from '@/types/database';
+import { toLocalYMD } from '@/lib/dates';
 
 export default function AddUSAVProfileScreen() {
   const { editId } = useLocalSearchParams<{ editId?: string }>();
@@ -48,7 +49,7 @@ export default function AddUSAVProfileScreen() {
       member_name: memberName.trim(),
       member_id: memberId.trim(),
       club_affiliation: clubAffiliation.trim(),
-      expiration_date: expirationDate.toISOString().split('T')[0],
+      expiration_date: toLocalYMD(expirationDate),
       membership_card_file: existing?.membership_card_file ?? null,
       notes: notes.trim() || null,
     };

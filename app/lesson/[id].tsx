@@ -7,7 +7,7 @@ import Avatar from '@/components/Avatar';
 import { showToast } from '@/components/Toast';
 import {
   fetchParentLesson, fetchBookableSlots, sessionKindStyle, canFamilyChangeLesson, LESSON_CHANGE_CUTOFF_HOURS,
-  parentCancelBooking, parentProposeReschedule, parentWithdrawReschedule, respondToReschedule,
+  parentCancelBooking, parentProposeReschedule, parentWithdrawReschedule, respondToReschedule, fmtMoney,
   type ParentLesson, type SlotWithRefs,
 } from '@/lib/coach';
 import { addTimedEventToCalendar } from '@/lib/calendar';
@@ -15,7 +15,10 @@ import { withAthlete } from '@/lib/calendarFormat';
 import { openDirections } from '@/lib/maps';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess, notifyError, tapLight } from '@/lib/haptics';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import type { Coach } from '@/types/database';
+
+const PAY_METHOD_LABEL: Record<string, string> = { cash: 'Cash', venmo: 'Venmo', zelle: 'Zelle', other: 'Other', card: 'Card', apple_pay: 'Apple Pay', google_pay: 'Google Pay', ach: 'Bank' };
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -84,6 +87,14 @@ export default function LessonDetailScreen() {
   const address = lesson.facility_address || '';
   const coachPhone = (coach as any)?.phone as string | null | undefined;
 
+  const paid = lesson.payment_status === 'captured';
+  const refunded = lesson.payment_status === 'refunded';
+  const price = lesson.price_cents ?? 0;
+  const payLine = paid
+    ? `Paid${lesson.payment_method ? ` · ${PAY_METHOD_LABEL[lesson.payment_method] ?? lesson.payment_method}` : ''}`
+    : refunded ? 'Refunded'
+    : price > 0 ? (PAYMENTS_ENABLED ? fmtMoney(price) : `Pay ${lesson.coach_name} directly · ${fmtMoney(price)}`) : null;
+
   const statusLabel = off
     ? lesson.status === 'cancelled' ? `Cancelled${lesson.cancelled_by === 'parent' ? ' by you' : lesson.cancelled_by === 'coach' ? ' by the coach' : ''}` : 'Declined'
     : lesson.status === 'accepted' ? 'Confirmed' : 'Waiting for the coach to confirm';
@@ -147,6 +158,20 @@ export default function LessonDetailScreen() {
               </Pressable>
             ) : null}
           </View>
+
+          {/* Price + payment (families pay the coach directly; the coach marks it paid) */}
+          {payLine && !(off && !paid && !refunded) ? (
+            <View className="bg-warm-white dark:bg-bark-light rounded-2xl p-4 mt-3 border border-parchment dark:border-rally-900 flex-row items-center">
+              <View className="w-10 h-10 rounded-full items-center justify-center mr-3" style={{ backgroundColor: paid ? '#16a34a15' : '#3B82B015' }}>
+                <Ionicons name={paid ? 'checkmark-circle' : 'cash-outline'} size={20} color={paid ? '#16a34a' : '#3B82B0'} />
+              </View>
+              <View className="flex-1">
+                <Text className="text-sm font-semibold text-bark dark:text-cream">{payLine}</Text>
+                {paid && price > 0 ? <Text className="text-xs text-stone mt-0.5">{fmtMoney(price)}</Text> : null}
+                {!paid && !refunded && !PAYMENTS_ENABLED ? <Text className="text-xs text-stone mt-0.5">Cash, Venmo or Zelle. {lesson.coach_name} marks it paid here.</Text> : null}
+              </View>
+            </View>
+          ) : null}
 
           {/* Where */}
           <Pressable
@@ -223,7 +248,7 @@ export default function LessonDetailScreen() {
                   ) : (
                     <>
                       <Text className="text-sm font-bold text-bark dark:text-cream mb-1">Cancel this lesson?</Text>
-                      <Text className="text-xs text-stone mb-2">{lesson.coach_name} is notified and the time opens up. Anything you paid in RallyHUB is refunded.</Text>
+                      <Text className="text-xs text-stone mb-2">{lesson.coach_name} is notified and the time opens up.{PAYMENTS_ENABLED ? ' Anything you paid in RallyHUB is refunded.' : ' If you already paid, settle any refund with them directly.'}</Text>
                     </>
                   )}
                   <TextInput

@@ -3,8 +3,10 @@
 //   POST { update_id }  (JWT: the parent who posted it via post_tournament_update)
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { renderNotification, emailHtml, sendEmail } from '../_shared/templates.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const admin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -31,13 +33,28 @@ serve(async (req) => {
   if (!fanIds.length) return json({ fans: 0, pushed: 0 });
 
   const athlete = up.tournaments?.seasons?.athletes?.first_name;
-  const title = `${athlete ? `${athlete} · ` : ''}${up.tournaments?.name ?? 'Tournament update'}`;
+  const tournament = up.tournaments?.name ?? 'Tournament update';
+  // Admin template 'fan_tournament_update' (notification_templates); built-in wording is the fallback.
+  const tpl = await renderNotification(admin, 'fan_tournament_update', {
+    who: athlete ? `${athlete} · ` : '', athlete: athlete ?? '', tournament, message: up.message,
+  }, { title: `${athlete ? `${athlete} · ` : ''}${tournament}`, body: up.message, channels: ['push'] });
+  if (tpl.source === 'off') return json({ fans: fanIds.length, pushed: 0, skipped: 'off in admin' });
+  const { title, body } = tpl;
   const { data: tokens } = await admin.from('push_tokens').select('token, user_id').in('user_id', fanIds);
-  const msgs = (tokens ?? []).map((t: any) => ({ to: t.token, title, body: up.message, sound: 'default', data: { type: 'fan_update', tournamentId: up.tournament_id } }));
+  const msgs = tpl.push
+    ? (tokens ?? []).map((t: any) => ({ to: t.token, title, body, sound: 'default', data: { type: 'fan_update', tournamentId: up.tournament_id } }))
+    : [];
   for (let i = 0; i < msgs.length; i += 100) {
     await fetch(EXPO_PUSH_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(msgs.slice(i, i + 100)) })
       .catch((e) => console.error('[notify-fans] push', e));
   }
+  let emailed = 0;
+  if (tpl.email && SENDGRID_API_KEY) {
+    for (const id of fanIds) {
+      const { data: u } = await admin.auth.admin.getUserById(id);
+      if (u?.user?.email && (await sendEmail(SENDGRID_API_KEY, u.user.email, title, emailHtml(body))) === true) emailed++;
+    }
+  }
   // Fans with the app but notifications off still see it on the tournament (my_fan_family).
-  return json({ fans: fanIds.length, pushed: msgs.length, on_app_without_push: fanIds.length - new Set((tokens ?? []).map((t: any) => t.user_id)).size });
+  return json({ fans: fanIds.length, pushed: msgs.length, emailed, on_app_without_push: fanIds.length - new Set((tokens ?? []).map((t: any) => t.user_id)).size });
 });

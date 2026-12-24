@@ -6,7 +6,7 @@
 //   POST { action: 'receipt', booking_id }    → { url }  Stripe-hosted receipt
 // JWT required. Charges happen later (charge-due-bookings), off-session.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { stripe, supabaseAdmin, getUserId, json, handleOptions, ensureCustomer, savePaymentMethod } from '../_shared/stripe.ts';
+import { stripe, supabaseAdmin, getUserId, json, handleOptions, ensureCustomer, savePaymentMethod, paymentsEnabled, paymentsDisabledResponse } from '../_shared/stripe.ts';
 
 async function summary(userId: string) {
   const { data } = await supabaseAdmin
@@ -22,6 +22,7 @@ serve(async (req: Request) => {
   if (pre) return pre;
 
   try {
+    if (!(await paymentsEnabled())) return paymentsDisabledResponse();
     const userId = await getUserId(req);
     if (!userId) return json({ error: 'auth required' }, 401);
     const body = await req.json().catch(() => ({}));

@@ -1,5 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getCaller, isOperator } from '../_shared/callerAuth.ts';
+import { renderNotification } from '../_shared/templates.ts';
 
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
@@ -38,8 +40,14 @@ serve(async (req: Request) => {
   }
 
   try {
-    const payload: SendInvitePayload = await req.json();
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Operator-only (admin panel → Leads). Never callable with just the anon key.
+    const caller = await getCaller(supabase, req);
+    if (!caller) return jsonResponse({ error: 'Not authenticated' }, 401);
+    if (!(await isOperator(supabase, caller))) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const payload: SendInvitePayload = await req.json();
 
     // Normalize to array of IDs
     const leadIds: string[] = payload.lead_ids ?? (payload.lead_id ? [payload.lead_id] : []);
@@ -62,6 +70,14 @@ serve(async (req: Request) => {
     if (!leads || leads.length === 0) {
       return jsonResponse({ error: 'No leads found for provided IDs' }, 404);
     }
+
+    // Email wording: admin Email Templates ('early_access_invite', email_templates).
+    // SMS wording/on-off: admin Notifications ('early_access_invite_sms', notification_templates).
+    const smsTpl = await renderNotification(supabase, 'early_access_invite_sms', { signup_url: 'rally-hub.com/auth?signup=true' }, {
+      title: 'RALLY invite',
+      body: "You've been invited to RALLY! Create your account: rally-hub.com/auth?signup=true",
+      channels: ['sms'],
+    });
 
     // Try to load email template from DB
     const { data: tpl } = await supabase
@@ -98,9 +114,8 @@ serve(async (req: Request) => {
       }
 
       // Send SMS via Twilio
-      if (lead.phone && TWILIO_ACCOUNT_SID) {
-        const smsBody =
-          "You've been invited to RALLY! Create your account: rally-hub.com/auth?signup=true";
+      if (lead.phone && TWILIO_ACCOUNT_SID && smsTpl.sms) {
+        const smsBody = smsTpl.body;
         const smsResult = await sendTwilioSMS(lead.phone, smsBody);
         channels.push({
           channel: 'sms',

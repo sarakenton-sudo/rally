@@ -9,7 +9,8 @@ import DropdownField from '@/components/DropdownField';
 import { useSeasonStore } from '@/stores/useSeasonStore';
 import { useAuth } from '@/providers/AuthProvider';
 import { insertHotelBooking, updateHotelBooking as updateHotelBookingDB, deleteHotelBooking as deleteHotelBookingDB } from '@/hooks/useSupabaseData';
-import { daysUntil } from '@/lib/dates';
+import { daysUntil, toLocalYMD } from '@/lib/dates';
+import { tournamentOptions as buildTournamentOptions } from '@/lib/tournamentMatch';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess, notifyError } from '@/lib/haptics';
 import type { HotelBooking, BookingPlatform, BookingStatus } from '@/types/database';
@@ -19,23 +20,29 @@ const PLATFORMS: BookingPlatform[] = ['Bonvoy', 'Booking.com', 'Travel Source', 
 
 export default function AddHotelBookingScreen() {
   // notes: raw text from an unclassified paste in the + sheet
-  const params = useLocalSearchParams<{ tournamentId?: string; editId?: string; notes?: string }>();
+  // hotelName…address: pre-fill from a forwarded email (app/email/detail.tsx)
+  const params = useLocalSearchParams<{
+    tournamentId?: string; editId?: string; notes?: string;
+    hotelName?: string; checkIn?: string; checkOut?: string; confirmationNumber?: string;
+    cost?: string; cancellationDeadline?: string; address?: string;
+  }>();
   const editId = params.editId;
   const existing = useSeasonStore((s) => s.hotelBookings.find((h) => h.id === editId));
 
   // Form state — pre-fill from existing booking when editing
-  const [hotelName, setHotelName] = useState(existing?.hotel_name ?? '');
+  const ymdParam = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + 'T12:00:00') : null);
+  const [hotelName, setHotelName] = useState(existing?.hotel_name ?? params.hotelName ?? '');
   const [platform, setPlatform] = useState<string>(existing?.platform ?? '');
-  const [reservationNumber, setReservationNumber] = useState(existing?.reservation_number ?? '');
-  const [checkIn, setCheckIn] = useState<Date | null>(existing ? new Date(existing.check_in + 'T12:00:00') : null);
-  const [checkOut, setCheckOut] = useState<Date | null>(existing ? new Date(existing.check_out + 'T12:00:00') : null);
+  const [reservationNumber, setReservationNumber] = useState(existing?.reservation_number ?? params.confirmationNumber ?? '');
+  const [checkIn, setCheckIn] = useState<Date | null>(existing ? new Date(existing.check_in + 'T12:00:00') : ymdParam(params.checkIn));
+  const [checkOut, setCheckOut] = useState<Date | null>(existing ? new Date(existing.check_out + 'T12:00:00') : ymdParam(params.checkOut));
   const [bookedBy, setBookedBy] = useState(existing?.booked_by ?? '');
   const [bookingName, setBookingName] = useState(existing?.booking_name ?? '');
   const [cancellationDeadline, setCancellationDeadline] = useState<Date | null>(
-    existing?.cancellation_deadline ? new Date(existing.cancellation_deadline + 'T12:00:00') : null
+    existing?.cancellation_deadline ? new Date(existing.cancellation_deadline + 'T12:00:00') : existing ? null : ymdParam(params.cancellationDeadline)
   );
-  const [cost, setCost] = useState(existing?.cost != null ? String(existing.cost) : '');
-  const [address, setAddress] = useState(existing?.address ?? '');
+  const [cost, setCost] = useState(existing?.cost != null ? String(existing.cost) : params.cost ?? '');
+  const [address, setAddress] = useState(existing?.address ?? params.address ?? '');
   const [isBackup, setIsBackup] = useState(existing?.is_backup ?? false);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedTournamentId, setSelectedTournamentId] = useState(
@@ -52,11 +59,12 @@ export default function AddHotelBookingScreen() {
   // Athlete/season selection for filtering tournaments
   const hasMultipleAthletes = athletes.length > 1;
   const [selectedAthleteId, setSelectedAthleteId] = useState(() => {
-    // Default to athlete of existing booking's tournament, or active season's athlete
-    if (existing) {
-      const t = tournaments.find((tour) => tour.id === existing.tournament_id);
+    // Default to the athlete of the booking's (or passed-in) tournament, or active season's athlete
+    const initialTid = existing?.tournament_id ?? params.tournamentId;
+    if (initialTid) {
+      const t = tournaments.find((tour) => tour.id === initialTid);
       const s = t ? seasons.find((se) => se.id === t.season_id) : null;
-      return s?.athlete_id ?? athletes[0]?.id ?? '';
+      if (s?.athlete_id) return s.athlete_id;
     }
     const activeSeason = seasons.find((s) => s.id === activeSeasonId);
     return activeSeason?.athlete_id ?? athletes[0]?.id ?? '';
@@ -67,16 +75,16 @@ export default function AddHotelBookingScreen() {
     return new Set(athleteSeasons.map((s) => s.id));
   }, [seasons, selectedAthleteId]);
 
-  const filteredTournaments = useMemo(
-    () => tournaments.filter((t) => t.travel_required && athleteSeasonIds.has(t.season_id)),
+  // Every tournament for this athlete (travel ones first). Travel Required
+  // defaults off, so filtering on it hid real trips. Picked by id: the same
+  // name can recur across seasons.
+  const tournamentChoices = useMemo(
+    () => buildTournamentOptions(tournaments.filter((t) => athleteSeasonIds.has(t.season_id))),
     [tournaments, athleteSeasonIds]
   );
-
-  const tournamentOptions = useMemo(
-    () => filteredTournaments.map((t) => t.name),
-    [filteredTournaments]
-  );
-  const selectedTournamentName = tournaments.find((t) => t.id === selectedTournamentId)?.name ?? '';
+  const tournamentOptions = useMemo(() => tournamentChoices.map((o) => o.label), [tournamentChoices]);
+  const selectedTournamentName = tournamentChoices.find((o) => o.id === selectedTournamentId)?.label
+    ?? buildTournamentOptions(tournaments.filter((t) => t.id === selectedTournamentId))[0]?.label ?? '';
 
   const handleAthleteChange = (name: string) => {
     const a = athletes.find((ath) => `${ath.first_name}${ath.last_name ? ' ' + ath.last_name : ''}` === name);
@@ -86,14 +94,14 @@ export default function AddHotelBookingScreen() {
     }
   };
 
-  const handleTournamentChange = (name: string) => {
-    const t = tournaments.find((tour) => tour.name === name);
-    if (t) setSelectedTournamentId(t.id);
+  const handleTournamentChange = (label: string) => {
+    const o = tournamentChoices.find((c) => c.label === label);
+    if (o) setSelectedTournamentId(o.id);
   };
 
   // Cancellation deadline danger highlight
   const cancellationDaysAway = cancellationDeadline
-    ? daysUntil(cancellationDeadline.toISOString().split('T')[0])
+    ? daysUntil(toLocalYMD(cancellationDeadline))
     : null;
   const cancellationDanger = cancellationDaysAway !== null && cancellationDaysAway <= 7 && cancellationDaysAway >= 0;
 
@@ -118,6 +126,9 @@ export default function AddHotelBookingScreen() {
     if (!platform) { showAlert('Missing field', 'Please select a booking platform.'); return; }
     if (!checkIn || !checkOut) { showAlert('Missing field', 'Please set check-in and check-out dates.'); return; }
     if (!selectedTournamentId) { showAlert('Missing field', 'Please select a tournament.'); return; }
+    if (checkOut < checkIn) { showAlert('Check dates', 'Check-out is before check-in.'); return; }
+    // Editing a booking that isn't loaded would otherwise insert a duplicate.
+    if (editId && !existing) { showAlert('Not loaded', 'This hotel isn\'t loaded yet. Go back, pull to refresh, and try again.'); return; }
 
     setIsSaving(true);
 
@@ -129,11 +140,9 @@ export default function AddHotelBookingScreen() {
       booking_name: bookingName.trim(),
       booked_by: bookedBy.trim(),
       reservation_number: reservationNumber.trim(),
-      check_in: checkIn.toISOString().split('T')[0],
-      check_out: checkOut.toISOString().split('T')[0],
-      cancellation_deadline: cancellationDeadline
-        ? cancellationDeadline.toISOString().split('T')[0]
-        : null,
+      check_in: toLocalYMD(checkIn),
+      check_out: toLocalYMD(checkOut),
+      cancellation_deadline: cancellationDeadline ? toLocalYMD(cancellationDeadline) : null,
       cost: cost ? parseFloat(cost) : null,
       is_backup: isBackup,
       status: (existing?.status ?? 'confirmed') as BookingStatus,

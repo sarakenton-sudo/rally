@@ -4,34 +4,33 @@
 // application fee. Off-session with the parent's saved payment method.
 // Card → captured now; ACH → 'processing' until the webhook reports success.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { stripe, supabaseAdmin, json, computeCharge, getPlatformFeeBps, type PmType } from '../_shared/stripe.ts';
+import { renderNotification, emailHtml, sendEmail, type Vars } from '../_shared/templates.ts';
+import { stripe, supabaseAdmin, json, computeCharge, getPlatformFeeBps, paymentsEnabled, paymentsDisabledResponse, type PmType } from '../_shared/stripe.ts';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const RETRY_HOURS = 24;
 const MAX_ATTEMPTS = 3;
 
-async function emailParent(userId: string, subject: string, html: string) {
-  if (!SENDGRID_API_KEY) return;
+/**
+ * Email the parent per the admin template (notification_templates): on/off,
+ * channels (email only here) and wording; `fallback` is the built-in copy.
+ */
+async function emailParent(userId: string, slug: string, vars: Vars, fallback: { title: string; body: string }) {
+  const tpl = await renderNotification(supabaseAdmin, slug, vars, { ...fallback, channels: ['email'] });
+  if (!tpl.email || !SENDGRID_API_KEY) return;
   const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
   const to = data?.user?.email;
   if (!to) return;
-  await fetch('https://api.sendgrid.com/v3/mail/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SENDGRID_API_KEY}` },
-    body: JSON.stringify({
-      personalizations: [{ to: [{ email: to }] }],
-      from: { email: 'hello@rally-hub.com', name: 'RallyHUB' },
-      subject,
-      content: [{ type: 'text/html', value: html }],
-    }),
-  }).catch((e) => console.error('[charge-due-bookings] email', e));
+  await sendEmail(SENDGRID_API_KEY, to, tpl.title, emailHtml(tpl.body, { label: 'Open RallyHUB', url: 'https://rally-hub.com/app' }));
 }
 
 const retryLater = () => new Date(Date.now() + RETRY_HOURS * 3_600_000).toISOString();
 
 serve(async (req: Request) => {
   if (!CRON_SECRET || req.headers.get('x-cron-secret') !== CRON_SECRET) return json({ error: 'forbidden' }, 403);
+  // Payments off (1.0): charge nothing, email/push nobody about cards.
+  if (!(await paymentsEnabled())) return paymentsDisabledResponse();
 
   const feeBps = await getPlatformFeeBps();
   const { data: due, error } = await supabaseAdmin
@@ -40,7 +39,7 @@ serve(async (req: Request) => {
       id, request_id, parent_user_id, price_cents, charge_attempts, stripe_charge_id,
       coaches(id, display_name, stripe_account_id, stripe_charges_enabled, fee_handling),
       athletes(first_name),
-      slots(starts_at)
+      slots!bookings_slot_id_fkey(starts_at)
     `)
     .eq('status', 'confirmed')
     .in('payment_status', ['pending', 'failed'])
@@ -67,8 +66,11 @@ serve(async (req: Request) => {
       await supabaseAdmin.from('bookings').update({
         charge_attempts: attempt, last_charge_error: 'No payment method on file', charge_due_at: retryLater(),
       }).eq('id', b.id);
-      await emailParent(b.parent_user_id, `Add a payment method for ${b.athletes?.first_name ?? 'your athlete'}'s lesson`,
-        `<p>${coach.display_name} confirmed a lesson, but there's no payment method on file.</p><p>Open <a href="https://rally-hub.com/app">RallyHUB</a> → My Coaches to add one.</p>`);
+      const athlete = b.athletes?.first_name ?? 'your athlete';
+      await emailParent(b.parent_user_id, 'payment_method_needed', { athlete, coach: coach.display_name }, {
+        title: `Add a payment method for ${athlete}'s lesson`,
+        body: `${coach.display_name} confirmed a lesson, but there's no payment method on file.\nOpen RallyHUB → My Coaches to add one.`,
+      });
       results[b.id] = 'no_payment_method';
       continue;
     }
@@ -123,9 +125,12 @@ serve(async (req: Request) => {
       await supabaseAdmin.from('payment_events').insert({
         booking_id: b.id, request_id: b.request_id, type: 'charge_failed', amount_cents: fees.total_cents, raw: { message: msg, attempt },
       });
-      await emailParent(b.parent_user_id, `Payment didn't go through for ${b.athletes?.first_name ?? 'your athlete'}'s lesson`,
-        `<p>We couldn't charge your payment method for the lesson with ${coach.display_name}${when ? ` on ${when}` : ''}: ${msg}</p>` +
-        `<p>Update it in <a href="https://rally-hub.com/app">RallyHUB</a> → My Coaches. We'll try again in ${RETRY_HOURS} hours.</p>`);
+      const athlete = b.athletes?.first_name ?? 'your athlete';
+      const onWhen = when ? ` on ${when}` : '';
+      await emailParent(b.parent_user_id, 'payment_failed', { athlete, coach: coach.display_name, on_when: onWhen, when, error: msg, retry_hours: RETRY_HOURS }, {
+        title: `Payment didn't go through for ${athlete}'s lesson`,
+        body: `We couldn't charge your payment method for the lesson with ${coach.display_name}${onWhen}: ${msg}\nUpdate it in RallyHUB → My Coaches. We'll try again in ${RETRY_HOURS} hours.`,
+      });
       results[b.id] = `failed: ${msg}`;
     }
   }

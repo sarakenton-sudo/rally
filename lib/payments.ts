@@ -97,7 +97,7 @@ export async function fetchMyCharges(): Promise<ParentCharge[]> {
   const athleteIds = await myFamilyAthleteIds();
   if (!athleteIds.length) return [];
   const { data } = await (supabase.from('bookings') as any)
-    .select('id, status, payment_status, payment_method, price_cents, amount_charged_cents, refunded_cents, paid_at, charge_due_at, last_charge_error, coaches(display_name), athletes(first_name), slots(starts_at)')
+    .select('id, status, payment_status, payment_method, price_cents, amount_charged_cents, refunded_cents, paid_at, charge_due_at, last_charge_error, coaches(display_name), athletes(first_name), slots!bookings_slot_id_fkey(starts_at)')
     .in('athlete_id', athleteIds)
     .order('created_at', { ascending: false })
     .limit(100);
@@ -177,7 +177,7 @@ export interface EarningsRow extends Booking {
 /** Bookings whose lesson starts in [from, to). */
 export async function fetchEarnings(coachId: string, from: Date, to: Date): Promise<EarningsRow[]> {
   const { data } = await (supabase.from('bookings') as any)
-    .select('*, slots!inner(starts_at), athletes(first_name, last_name)')
+    .select('*, slots!bookings_slot_id_fkey!inner(starts_at), athletes(first_name, last_name)')
     .eq('coach_id', coachId)
     .gte('slots.starts_at', from.toISOString())
     .lt('slots.starts_at', to.toISOString());

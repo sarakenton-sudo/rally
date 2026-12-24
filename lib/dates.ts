@@ -50,3 +50,12 @@ export function countdownText(startDate: string, endDate: string): string {
   }
   return `${daysToStart} days away`;
 }
+
+/**
+ * A picked date as YYYY-MM-DD in the phone's own time zone. Use this for
+ * date-only saves: toISOString() is UTC, so an evening pick in US time zones
+ * saved as the next day.
+ */
+export function toLocalYMD(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}

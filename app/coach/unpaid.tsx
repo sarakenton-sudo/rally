@@ -7,6 +7,7 @@ import { useCoachStore } from '@/stores/useCoachStore';
 import { fetchUnpaidLessons, markBookingPaid, fmtMoney, isSupabaseConfigured, type UnpaidLesson } from '@/lib/coach';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess, notifyError } from '@/lib/haptics';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import { showToast } from '@/components/Toast';
 
 const METHODS = [
@@ -109,7 +110,7 @@ export default function UnpaidLessonsScreen() {
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
           <Section title="Lesson happened" items={past} />
           <Section title="Upcoming — collected early" items={upcoming} />
-          <Text className="text-[11px] text-stone text-center mt-2">Lessons paid in the app are recorded automatically.</Text>
+          {PAYMENTS_ENABLED ? <Text className="text-[11px] text-stone text-center mt-2">Lessons paid in the app are recorded automatically.</Text> : null}
         </ScrollView>
       )}
     </SafeAreaView>

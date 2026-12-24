@@ -24,6 +24,7 @@ import GameCard from '@/components/GameCard';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import { fetchUpcomingGames, deleteTeamEvent, gameTitle, type ScheduleGame } from '@/lib/teamEvents';
 import { fetchMyUpcomingLessons, isSupabaseConfigured as coachingConfigured, type ParentLesson } from '@/lib/coach';
+import { toLocalYMD } from '@/lib/dates';
 
 type ListItem =
   | { type: 'tournament'; data: Tournament }
@@ -79,7 +80,7 @@ export default function SeasonScreen() {
   }, [athletes, lessons]);
 
   const listItems = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalYMD(new Date());
     const seasonIds = teamFilter !== 'all'
       ? new Set([teamFilter])
       : athleteFilter === 'all' ? null : new Set(seasons.filter((x) => x.athlete_id === athleteFilter).map((x) => x.id));

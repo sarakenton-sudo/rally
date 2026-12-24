@@ -19,6 +19,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { fetchMyUpcomingLessons, hideFamilyLesson, fetchMyCoaches, fetchMyRescheduleProposals, respondToReschedule, isSupabaseConfigured as coachingConfigured, type ParentLesson, type RescheduleProposal } from '@/lib/coach';
 import { showToast } from '@/components/Toast';
 import { fetchMyCharges, type ParentCharge } from '@/lib/payments';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import { fetchMyCoachInvites } from '@/lib/coachInvites';
 import { pickNextUp, showCoachInvitePrompt, groupByMonth } from '@/lib/nextUp';
 import AthleteCredentialCard from '@/components/AthleteCredentialCard';
@@ -32,6 +33,7 @@ import LessonCard from '@/components/LessonCard';
 import GameCard from '@/components/GameCard';
 import SwipeToDelete from '@/components/SwipeToDelete';
 import { fetchUpcomingGames, deleteTeamEvent, type ScheduleGame } from '@/lib/teamEvents';
+import { toLocalYMD } from '@/lib/dates';
 
 const INVITE_DISMISS_KEY = 'rally.coachInvitePromptDismissedAt';
 const HORIZON_DAYS = 90;
@@ -99,7 +101,7 @@ export default function HomeScreen() {
     if (!coachingConfigured) return;
     fetchMyCoaches().then(({ data }) => setHasCoaches(data.some((c) => c.user_id !== user?.id)));
     fetchMyCoachInvites().then((inv) => setLastInviteAt(inv[0]?.last_sent_at ?? null));
-    fetchMyCharges().then((rows) => setFailedCharges(rows.filter((r) => r.payment_status === 'failed' && r.status !== 'cancelled')));
+    if (PAYMENTS_ENABLED) fetchMyCharges().then((rows) => setFailedCharges(rows.filter((r) => r.payment_status === 'failed' && r.status !== 'cancelled')));
     getPref(INVITE_DISMISS_KEY).then(setInviteDismissedAt);
     fetchMyRescheduleProposals().then(setProposals);
   }, [user?.id]);
@@ -306,20 +308,21 @@ export default function HomeScreen() {
       const d = daysUntil(earliest.cancellation_deadline!);
       if (d > 30) continue;
       const t = seasonTournaments.find((t) => t.id === tid);
+      if (!t) continue; // tournament not in this season's list — nothing to open
       cards.push({
         priority: 3,
-        text: `Pick your hotel for ${t?.name ?? 'tournament'}`,
+        text: `Pick your hotel for ${t.name}`,
         subtitle: `${hotels.length} hotels booked — first cancellation deadline ${d === 0 ? 'today' : `in ${d} day${d !== 1 ? 's' : ''}`}`,
         icon: 'alert-circle',
         color: '#dc2626',
         bgColor: '#FEE2E2',
-        onPress: t ? () => router.push(`/tournament/${t.id}`) : () => {},
+        onPress: () => router.push(`/tournament/${t.id}`),
       });
     }
 
 
     // A coach lesson payment that failed — the family needs to update their card.
-    for (const c of failedCharges) {
+    for (const c of PAYMENTS_ENABLED ? failedCharges : []) {
       cards.push({
         priority: 1,
         text: `Lesson payment didn't go through`,
@@ -387,7 +390,7 @@ export default function HomeScreen() {
 
   // Games within the horizon, respecting the athlete filter (game → team → athlete).
   const filteredGames = useMemo(() => {
-    const until = new Date(Date.now() + HORIZON_DAYS * 864e5).toISOString().slice(0, 10);
+    const until = toLocalYMD(new Date(Date.now() + HORIZON_DAYS * 864e5));
     const inRange = games.filter((g) => g.date <= until);
     if (athleteFilter === 'all') return inRange;
     const ids = new Set(seasons.filter((x) => x.athlete_id === athleteFilter).map((x) => x.id));
@@ -402,7 +405,7 @@ export default function HomeScreen() {
       ...filteredGames.map((g) => ({ kind: 'game' as const, date: g.date, g })),
     ];
     // A tournament already under way sorts as today, not its (past) start date.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = toLocalYMD(new Date());
     const sorted = items.map((i) => ({ ...i, date: i.date < today ? today : i.date })).sort((a, b) => a.date.localeCompare(b.date));
     return groupByMonth(sorted);
   }, [filteredTournaments, filteredLessons, filteredGames]);
@@ -428,8 +431,8 @@ export default function HomeScreen() {
   // ─── Next up ───
   const next = useMemo(() => pickNextUp(tournaments, lessons), [tournaments, lessons]);
   const heroLine = (() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+    const today = toLocalYMD(new Date());
+    const in30 = toLocalYMD(new Date(Date.now() + 30 * 86_400_000));
     const t = tournaments.filter((x) => x.end_date >= today && x.start_date <= in30).length;
     const g = games.filter((x) => x.date >= today && x.date <= in30).length;
     const l = lessons.filter((x) => x.status !== 'cancelled' && x.status !== 'declined' && x.starts_at.slice(0, 10) <= in30).length;

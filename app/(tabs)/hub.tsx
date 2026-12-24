@@ -153,7 +153,7 @@ export default function HubScreen() {
           icon="sparkles"
           iconColor="#7c3aed"
           title="Copy / Paste + AI"
-          subtitle="Paste a confirmation and AI will extract travel details"
+          subtitle="Paste a confirmation and AI from Anthropic (Claude) extracts travel details"
           onPress={() => router.push('/import/paste-travel')}
         />
 

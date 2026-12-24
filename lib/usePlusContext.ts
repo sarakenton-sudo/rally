@@ -3,6 +3,7 @@ import { useSeasonStore } from '@/stores/useSeasonStore';
 import { fetchMyCoaches, fetchMyLessonHistory, isSupabaseConfigured } from '@/lib/coach';
 import { getPlusSheetOrder, type PlusContext, type PlusSheetOrder, type PlusTournament } from '@/lib/plusSheet';
 import type { HotelBooking, Tournament } from '@/types/database';
+import { toLocalYMD } from '@/lib/dates';
 
 /** Travel still needed: no hotel, or a backup hotel not yet resolved (spec §4.1). */
 export function tournamentNeedsTravel(t: Tournament, hotels: HotelBooking[]): boolean {
@@ -14,7 +15,7 @@ export function tournamentNeedsTravel(t: Tournament, hotels: HotelBooking[]): bo
 
 /** Next upcoming tournament (by start date) that still needs travel — default for Add travel. */
 export function nextTournamentNeedingTravel(tournaments: Tournament[], hotels: HotelBooking[], now = new Date()): Tournament | null {
-  const today = now.toISOString().slice(0, 10);
+  const today = toLocalYMD(now);
   return [...tournaments]
     .filter((t) => t.end_date >= today && tournamentNeedsTravel(t, hotels))
     .sort((a, b) => a.start_date.localeCompare(b.start_date))[0] ?? null;

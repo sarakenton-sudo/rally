@@ -35,7 +35,8 @@ interface Props {
   label: string;
   url: string;
   username: string | null;
-  password: string | null;
+  /** Ignored: passwords only come from the vault, behind Face ID/passcode. Kept for callers. */
+  password?: string | null;
   /** Encrypted password in the Credential Vault (00091): fetched on tap, Face ID on iPhone. */
   vault?: VaultRef;
   onEdit: () => void;
@@ -46,12 +47,12 @@ interface Props {
 }
 
 /** Credential tile: tap logo to open, bottom bar copies username / password, pencil edits. Used by the athlete page and the Home + Hub vaults. */
-export default function AthleteCredentialCard({ label, url, username, password, vault, onEdit, icon, onOpen }: Props) {
+export default function AthleteCredentialCard({ label, url, username, vault, onEdit, icon, onOpen }: Props) {
   const brand = getBrand(label, icon ?? undefined);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const lower = label.toLowerCase();
   const isMembershipOnly = MEMBERSHIP_ONLY.some((k) => lower.includes(k));
-  const hasPassword = !!password || !!vault?.hasPassword;
+  const hasPassword = !!vault?.hasPassword;
   const isLoaded = isMembershipOnly ? !!username : !!(username || hasPassword);
   const hasLink = !!(onOpen || url || brand.defaultUrl);
 
@@ -164,7 +165,8 @@ export default function AthleteCredentialCard({ label, url, username, password, 
               className="flex-1 flex-row items-center justify-center py-2.5 active:opacity-60"
               style={{ borderRightWidth: 1, borderRightColor: 'rgba(22,163,106,0.15)' }}
               onPress={async () => {
-                const pw = password || (vault ? await revealPassword(vault) : null);
+                // Always through the vault (Face ID/passcode), never a leftover plaintext value.
+                const pw = vault ? await revealPassword(vault) : null;
                 if (pw) handleCopy(pw, 'password');
               }}
               accessibilityLabel={`Copy ${label} password`}

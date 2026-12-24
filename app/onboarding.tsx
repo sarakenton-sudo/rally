@@ -29,14 +29,14 @@ import type { AdminConfig, Tournament, Athlete, Season, ExternalLink } from '@/t
 import { smartExtract as smartExtractOnboarding } from '@/lib/schedule-parser';
 import { currentSeasonLabel } from '@/lib/seasons';
 import { PLANS_INBOX_EMAIL } from '@/lib/config';
+import { useAiConsent } from '@/hooks/useAiConsent';
+import { callAiFunction, aiConfigured } from '@/lib/aiConsent';
 
 // Enable LayoutAnimation on Android
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
 
 // This season and next, from today's date (Aug-Jul seasons) — never hard-coded.
 const SEASON_OPTIONS = (() => {
@@ -166,6 +166,7 @@ type GuestEntry = { name: string; relation: string; phone: string };
 export default function OnboardingScreen() {
   const [step, setStep] = useState(0);
   const { user, acceptInvite, signOut } = useAuth();
+  const ai = useAiConsent();
   const { refresh } = useDataRefresh();
 
   // Invite code (for athletes/co-parents joining via Google auth)
@@ -178,10 +179,12 @@ export default function OnboardingScreen() {
     if (!code) { setInviteError('Please enter your invite code.'); return; }
     setInviteLoading(true);
     setInviteError('');
-    const { error } = await acceptInvite(code);
+    const { error, fan } = await acceptInvite(code);
     setInviteLoading(false);
     if (error) {
       setInviteError(error);
+    } else if (fan) {
+      router.replace('/fan-home' as any);
     } else {
       // Invite accepted — refresh data and go to tabs
       await refresh();
@@ -250,17 +253,10 @@ export default function OnboardingScreen() {
     setIsExtracting(true); setExtractError(''); setExtractedTournaments([]);
     try {
       let tournaments: any[] = [];
-      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      // Ask before sending to Anthropic; "Not now" → local parser.
+      if (aiConfigured && (await ai.ensure())) {
         try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 5000);
-          const resp = await fetch(`${SUPABASE_URL}/functions/v1/extract-schedule`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
-            body: JSON.stringify({ text: trimmed }),
-            signal: controller.signal,
-          });
-          clearTimeout(timeout);
+          const resp = await callAiFunction('extract-schedule', { text: trimmed }, { timeoutMs: 5000 });
           const data = await resp.json();
           if (resp.ok && data.tournaments?.length > 0) tournaments = data.tournaments;
         } catch (e) { console.warn('AI extraction failed:', e); }
@@ -279,16 +275,15 @@ export default function OnboardingScreen() {
     setIsExtractingTravel(true); setTravelExtractError(''); setExtractedBookings([]);
     try {
       let bookings: any[] = [];
-      if (isSupabaseConfigured) {
+      if (isSupabaseConfigured && (await ai.ensure())) {
         const { data, error } = await supabase.functions.invoke('extract-travel', {
           body: { text: trimmed },
         });
-        if (error) throw new Error(error.message);
-        bookings = data?.bookings || [];
-      } else {
-        // Simple mock for dev
-        bookings = mockExtractTravel(trimmed);
+        if (error) console.warn('[onboarding] AI travel extraction failed, using local parser:', error.message);
+        else bookings = data?.bookings || [];
       }
+      // AI off, failed or found nothing → simple local parser
+      if (bookings.length === 0) bookings = mockExtractTravel(trimmed);
       if (bookings.length === 0) setTravelExtractError('No bookings found. Try pasting a different format.');
       else setExtractedBookings(bookings);
     } catch (err: any) { setTravelExtractError(err.message || 'Something went wrong.'); }
@@ -573,7 +568,7 @@ export default function OnboardingScreen() {
             <View style={{ marginTop: 32, width: '100%', maxWidth: 320 }}>
               <View style={{ height: 1, backgroundColor: '#D8E2EC', marginBottom: 20 }} />
               <Text style={{ fontSize: 14, fontFamily: 'NunitoSans-SemiBold', color: '#6B8BA8', textAlign: 'center', marginBottom: 12 }}>
-                Co-parent, athlete, or family member?{'\n'}Enter your invite code to join.
+                Co-parent, athlete, or fan?{'\n'}Enter the code from your invite to join.
               </Text>
               <TextInput
                 style={{
@@ -1263,6 +1258,7 @@ export default function OnboardingScreen() {
           </View>
         )}
       </KeyboardAvoidingView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }

@@ -1,10 +1,16 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { classifyEmail } from '../_shared/classify-email.ts';
+import { isEnforced, hasAiConsent } from '../_shared/aiConsent.ts';
+import { emailHtml, sendEmail, renderNotification } from '../_shared/templates.ts';
 
 const CLAUDE_API_KEY = Deno.env.get('CLAUDE_API_KEY') ?? '';
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
 const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
+// Shared secret in the SendGrid Inbound Parse URL (?key=…). Checked only once set.
+const INBOUND_WEBHOOK_SECRET = Deno.env.get('INBOUND_WEBHOOK_SECRET') ?? '';
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
 interface InboundEmail {
   from: string;
@@ -24,6 +30,14 @@ serve(async (req: Request) => {
         'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
       },
     });
+  }
+
+  if (INBOUND_WEBHOOK_SECRET) {
+    const key = new URL(req.url).searchParams.get('key') ?? '';
+    if (!timingSafeEqual(key, INBOUND_WEBHOOK_SECRET)) {
+      console.warn('[process-email] Rejected: missing or wrong webhook key');
+      return jsonResponse({ error: 'Unauthorized' }, 401);
+    }
   }
 
   try {
@@ -91,13 +105,13 @@ serve(async (req: Request) => {
           .single();
         if (userConfig) {
           console.log(`[process-email] Routed via envelope to user ${matchingUser.email}`);
-          return await processForUser(supabase, userConfig, email);
+          return await processForUser(supabase, userConfig, email, matchingUser.id);
         }
         // Co-parent fallback: no admin_config, find primary admin via shared athletes
         const primaryConfig = await findPrimaryAdminConfig(supabase, matchingUser.id);
         if (primaryConfig) {
           console.log(`[process-email] Routed co-parent ${matchingUser.email} to primary admin ${primaryConfig.user_id}`);
-          return await processForUser(supabase, primaryConfig, email);
+          return await processForUser(supabase, primaryConfig, email, matchingUser.id);
         }
       }
       console.log(`[process-email] Envelope from "${forwarderEmail}" did not match any auth user`);
@@ -140,13 +154,13 @@ serve(async (req: Request) => {
         .single();
       if (fromConfig) {
         console.log(`[process-email] Routed via from-header to user ${fromMatch.email}`);
-        return await processForUser(supabase, fromConfig, email);
+        return await processForUser(supabase, fromConfig, email, fromMatch.id);
       }
       // Co-parent fallback
       const primaryConfig = await findPrimaryAdminConfig(supabase, fromMatch.id);
       if (primaryConfig) {
         console.log(`[process-email] Routed co-parent ${fromMatch.email} via from-header to primary admin ${primaryConfig.user_id}`);
-        return await processForUser(supabase, primaryConfig, email);
+        return await processForUser(supabase, primaryConfig, email, fromMatch.id);
       }
     }
 
@@ -188,11 +202,23 @@ async function findPrimaryAdminConfig(
   return config ?? null;
 }
 
+/**
+ * forwarderId: the account that actually forwarded the email (a co-parent may
+ * land in the primary parent's inbox). Their own AI consent governs; for
+ * trusted-sender / single-family routes there's no forwarder account, so the
+ * family owner's (config.user_id) consent is used.
+ */
 async function processForUser(
   supabase: ReturnType<typeof createClient>,
   config: { id: string; user_id: string },
   email: InboundEmail,
+  forwarderId?: string,
 ): Promise<Response> {
+  const consentUserId = forwarderId ?? config.user_id;
+  if (await isEnforced(supabase) && !(await hasAiConsent(supabase, consentUserId))) {
+    return await storeWithoutAi(supabase, config, email, consentUserId);
+  }
+
   // Use HTML body for classification if available (better for extracting links/tables)
   const bodyForClassify = email.html ?? email.text;
 
@@ -232,34 +258,27 @@ async function processForUser(
   // No auto-import: user must review AI extraction and explicitly import from email detail page
   // (Previously: autoApplyToTournament was called here to auto-create bookings)
 
-  // Trigger notifications for actionable classifications
-  if (classification === 'stay_and_play' || classification === 'travel_confirmation') {
+  // Trigger notifications for actionable classifications. Wording/channels/on-off
+  // come from the admin template (notification_templates) via send-notification;
+  // title/body here are the built-in fallback. {{message}} = the AI summary, or
+  // the generic line when there is none.
+  const NOTIFY: Record<string, { slug: string; type: string; title: string; message: string }> = {
+    stay_and_play: { slug: 'hotel_booking_detected', type: 'custom', title: 'Hotel Booking Detected', message: `New stay and play email from ${email.from}: "${email.subject}"` },
+    travel_confirmation: { slug: 'travel_confirmation_detected', type: 'custom', title: 'Travel Confirmation Detected', message: `New travel confirmation email from ${email.from}: "${email.subject}"` },
+    schedule_change: { slug: 'schedule_change', type: 'schedule_change', title: 'Schedule Change Detected', message: `Schedule update from ${email.from}: "${email.subject}"` },
+    coach_announcement: { slug: 'email_coach_announcement', type: 'custom', title: 'Coach Announcement', message: email.subject },
+  };
+  const n = NOTIFY[classification];
+  if (n) {
+    const message = summary || n.message;
     await supabase.functions.invoke('send-notification', {
       body: {
         user_id: config.user_id,
-        type: 'custom',
-        title: classification === 'stay_and_play' ? 'Hotel Booking Detected' : 'Travel Confirmation Detected',
-        body: summary || `New ${classification.replace('_', ' ')} email from ${email.from}: "${email.subject}"`,
-        data: { emailId: stored.id, extractedData },
-      },
-    });
-  } else if (classification === 'schedule_change') {
-    await supabase.functions.invoke('send-notification', {
-      body: {
-        user_id: config.user_id,
-        type: 'schedule_change',
-        title: 'Schedule Change Detected',
-        body: summary || `Schedule update from ${email.from}: "${email.subject}"`,
-        data: { emailId: stored.id, extractedData },
-      },
-    });
-  } else if (classification === 'coach_announcement') {
-    await supabase.functions.invoke('send-notification', {
-      body: {
-        user_id: config.user_id,
-        type: 'custom',
-        title: 'Coach Announcement',
-        body: summary || email.subject,
+        type: n.type,
+        slug: n.slug,
+        vars: { message, summary: summary ?? '', sender: email.from, subject: email.subject },
+        title: n.title,
+        body: message,
         data: { emailId: stored.id },
       },
     });
@@ -273,6 +292,90 @@ async function processForUser(
     summary,
     extracted_data: extractedData,
   });
+}
+
+/**
+ * AI is off for this person: keep the email (unclassified, nothing sent to
+ * Anthropic) so they can review it or re-extract after turning AI on, and
+ * nudge them — at most once a day — to turn it on.
+ */
+async function storeWithoutAi(
+  supabase: ReturnType<typeof createClient>,
+  config: { id: string; user_id: string },
+  email: InboundEmail,
+  consentUserId: string,
+): Promise<Response> {
+  const { data: stored, error: storeError } = await supabase
+    .from('forwarded_emails')
+    .insert({
+      user_id: config.user_id,
+      from_address: email.from,
+      subject: email.subject,
+      body_text: email.html ?? email.text,
+      received_at: new Date().toISOString(),
+      classification: 'unclassified',
+      action_taken: 'none',
+      extracted_data: {},
+      raw_storage_url: null,
+      source: 'forward',
+    })
+    .select('id')
+    .single();
+  if (storeError) {
+    console.error('Failed to store email:', storeError);
+    return jsonResponse({ error: 'Failed to store email' }, 500);
+  }
+  console.log(`[process-email] AI consent missing for ${consentUserId}; stored ${stored.id} without AI`);
+  await nudgeAiConsent(supabase, consentUserId, email.subject).catch((e) => console.error('[process-email] nudge', e));
+  return jsonResponse({ success: true, email_id: stored.id, classification: 'unclassified', ai_skipped: 'ai_consent_required' });
+}
+
+async function nudgeAiConsent(supabase: ReturnType<typeof createClient>, userId: string, subject: string) {
+  // Claim today's nudge first so overlapping deliveries never double-send.
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: claimed } = await supabase
+    .from('user_profiles')
+    .update({ ai_consent_nudged_at: new Date().toISOString() })
+    .eq('id', userId)
+    .or(`ai_consent_nudged_at.is.null,ai_consent_nudged_at.lt.${dayAgo}`)
+    .select('id');
+  if (!claimed?.length) return;
+
+  const shortSubject = subject ? `"${subject.slice(0, 80)}"` : 'your email';
+  // Admin template 'ai_consent_needed' (notification_templates); built-in wording below.
+  const tpl = await renderNotification(supabase, 'ai_consent_needed', { email_subject: shortSubject }, {
+    title: 'Turn on AI to import your emails',
+    body: `We saved ${shortSubject} in your RallyHUB inbox but didn't read it, because AI reading is off. ` +
+      'To pull out booking details automatically, turn it on in Settings > Forward Your Details. ' +
+      'RallyHUB uses AI from Anthropic (Claude) for this.',
+    channels: ['push', 'email'],
+  });
+  if (tpl.source === 'off') return;
+  const { title, body } = tpl;
+
+  const { data: tokens } = tpl.push ? await supabase.from('push_tokens').select('token').eq('user_id', userId) : { data: [] };
+  const messages = ((tokens ?? []) as any[]).map((t) => ({ to: t.token, title, body, sound: 'default', data: { type: 'ai_consent_needed' } }));
+  if (messages.length) {
+    await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(messages.slice(0, 100)),
+    }).catch((e) => console.error('[process-email] push', e));
+  }
+
+  if (tpl.email && SENDGRID_API_KEY) {
+    const { data } = await supabase.auth.admin.getUserById(userId);
+    const to = data?.user?.email;
+    if (to) await sendEmail(SENDGRID_API_KEY, to, title, emailHtml(body));
+  }
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const x = enc.encode(a), y = enc.encode(b);
+  let diff = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return diff === 0;
 }
 
 // Auto-apply extracted email data to matching tournaments

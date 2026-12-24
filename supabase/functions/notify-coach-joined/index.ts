@@ -2,6 +2,7 @@
 //   POST { code }  (JWT: the coach who claimed it)
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { renderNotification } from '../_shared/templates.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
@@ -29,10 +30,17 @@ serve(async (req) => {
   if (!i || i.status !== 'joined' || i.coaches?.user_id !== auth.user.id) return json({ error: 'not found' }, 404);
 
   const coach = i.coaches?.display_name ?? 'Your coach';
-  const title = `${coach} joined RallyHUB`;
-  const body = `${coach} accepted your invite${i.athletes?.first_name ? ` for ${i.athletes.first_name}` : ''}. You can see their open times and book lessons now.`;
+  const forAthlete = i.athletes?.first_name ? ` for ${i.athletes.first_name}` : '';
+  // Admin template 'coach_joined' (notification_templates); built-in wording is the fallback.
+  const tpl = await renderNotification(admin, 'coach_joined', { coach, athlete: i.athletes?.first_name ?? '', for_athlete: forAthlete }, {
+    title: `${coach} joined RallyHUB`,
+    body: `${coach} accepted your invite${forAthlete}. You can see their open times and book lessons now.`,
+    channels: ['push', 'email'],
+  });
+  if (tpl.source === 'off') return json({ pushed: 0, email_status: 'off in admin' });
+  const { title, body } = tpl;
 
-  const { data: tokens } = await admin.from('push_tokens').select('token').eq('user_id', i.inviter_user_id);
+  const { data: tokens } = tpl.push ? await admin.from('push_tokens').select('token').eq('user_id', i.inviter_user_id) : { data: [] as { token: string }[] };
   if (tokens?.length) {
     await fetch(EXPO_PUSH_URL, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -41,7 +49,7 @@ serve(async (req) => {
   }
   let emailStatus: number | string = 'skipped';
   const { data: parent } = await admin.auth.admin.getUserById(i.inviter_user_id);
-  if (parent?.user?.email && SENDGRID_API_KEY) {
+  if (tpl.email && parent?.user?.email && SENDGRID_API_KEY) {
     const r = await fetch('https://api.sendgrid.com/v3/mail/send', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SENDGRID_API_KEY}` },
       body: JSON.stringify({

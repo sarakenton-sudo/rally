@@ -5,7 +5,7 @@
 //   POST { action: 'payouts' }              → { available_cents, pending_cents, payouts: [...] }
 // JWT required; the caller must own a coach listing.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { stripe, supabaseAdmin, getUserId, json, handleOptions } from '../_shared/stripe.ts';
+import { stripe, supabaseAdmin, getUserId, json, handleOptions, paymentsEnabled, paymentsDisabledResponse } from '../_shared/stripe.ts';
 
 const APP_URL = Deno.env.get('APP_URL') ?? 'https://rally-hub.com';
 
@@ -31,6 +31,7 @@ serve(async (req: Request) => {
   if (pre) return pre;
 
   try {
+    if (!(await paymentsEnabled())) return paymentsDisabledResponse();
     const userId = await getUserId(req);
     if (!userId) return json({ error: 'auth required' }, 401);
 
