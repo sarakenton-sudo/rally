@@ -10,11 +10,50 @@ import { useSeasonStore } from '@/stores/useSeasonStore';
 import type { AdminAthlete, AthleteInvite, Athlete } from '@/types/database';
 import PhotoEditor from '@/components/PhotoEditor';
 import { saveMyAvatar } from '@/lib/coach';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import { getAppleCredential, storeAppleAuthorizationCode, isAppleRelayEmail } from '@/lib/apple';
 
 export default function AccountScreen() {
   const ic = useIconColors();
   const { user, userProfile } = useAuth();
   const { signOut } = useAuth();
+  const adminConfig = useSeasonStore((s) => s.adminConfig);
+
+  // Link Sign in with Apple to this login (iPhone), so Apple sign-in opens this
+  // account instead of creating a second one. Needs "manual linking" on in Supabase Auth.
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [appleBusy, setAppleBusy] = useState(false);
+  const [appleMsg, setAppleMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS === 'ios') AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
+  }, []);
+  const appleLinked = !!user?.identities?.some((i) => i.provider === 'apple');
+  const handleLinkApple = async () => {
+    setAppleBusy(true);
+    setAppleMsg(null);
+    try {
+      const cred = await getAppleCredential();
+      if (!cred) { setAppleMsg("Apple didn't return a sign-in token. Try again."); return; }
+      const { error } = await supabase.auth.linkIdentity({ provider: 'apple', token: cred.identityToken, nonce: cred.rawNonce });
+      if (error) {
+        setAppleMsg(/already|exists|linked/i.test(error.message)
+          ? 'That Apple ID already has its own RallyHUB account. Sign in with Apple, delete that account (Settings > Account), then sign back in here and link again.'
+          : error.message);
+        return;
+      }
+      storeAppleAuthorizationCode(cred.authorizationCode);
+      setAppleMsg('Linked. You can now sign in with Apple too.');
+    } catch (e: any) {
+      if (e?.code !== 'ERR_REQUEST_CANCELED') setAppleMsg(e?.message ?? 'Linking Apple failed');
+    } finally {
+      setAppleBusy(false);
+    }
+  };
+  // Hide My Email parents: plans@ forwarding matches the sender, so they need
+  // the address they actually send from in My Email Addresses.
+  const isRelay = isAppleRelayEmail(user?.email);
+  const needsTrustedEmail = isRelay && userProfile?.account_type !== 'coach' && (userProfile?.role as string) !== 'fan'
+    && !(adminConfig?.trusted_sender_emails ?? []).some((e) => !isAppleRelayEmail(e));
   const adminAthletes = useSeasonStore((s) => s.adminAthletes);
   const athletes = useSeasonStore((s) => s.athletes);
   const [linkedAdmins, setLinkedAdmins] = useState<AdminAthlete[]>([]);
@@ -107,6 +146,15 @@ export default function AccountScreen() {
   };
 
   const isAdmin = userProfile?.role === 'admin';
+  const isCoach = userProfile?.account_type === 'coach';
+  const isFan = (userProfile?.role as string) === 'fan';
+  const roleLabel = isCoach ? 'Coach' : isFan ? 'Fan' : (userProfile?.role ?? 'admin');
+  // What deleting removes, in terms of this kind of account.
+  const deleteCopy = isCoach
+    ? "This permanently deletes your login, your coaching listing and booking page, your availability, session types, client list, and your lesson and payment history in RallyHUB. Families keep their own athlete records. This can't be undone."
+    : isFan
+      ? "This permanently deletes your login and stops you following the family. The family's schedule isn't affected. This can't be undone."
+      : "This permanently deletes your login, your saved logins and notes, and any athletes that only you manage, with their teams and tournaments. Athletes shared with a co-parent stay with them, along with the family's travel and fans. Coaches keep the lesson records they need. This can't be undone.";
   const isPrimaryAdmin = adminAthletes.some((aa) => aa.admin_id === user?.id && aa.is_primary);
 
   return (
@@ -143,7 +191,7 @@ export default function AccountScreen() {
         <View className="bg-cream dark:bg-bark-light rounded-xl p-4 border border-parchment dark:border-rally-900 mb-3">
           <Text className="text-xs text-stone uppercase tracking-wider mb-1">Role</Text>
           <Text className="text-base text-bark dark:text-cream font-semibold capitalize">
-            {userProfile?.role ?? 'admin'}
+            {roleLabel}
           </Text>
           {userProfile?.role === 'athlete' && (
             <Text className="text-xs text-stone mt-1">
@@ -151,6 +199,42 @@ export default function AccountScreen() {
             </Text>
           )}
         </View>
+
+        {/* Hide My Email: add a real address so emails forwarded to plans@ are recognized */}
+        {needsTrustedEmail && (
+          <Pressable
+            className="bg-amber-50 dark:bg-amber-900/20 rounded-xl p-4 border border-amber-200 dark:border-amber-800 mb-3 flex-row items-center active:opacity-80"
+            onPress={() => router.push('/settings/trusted-emails')}
+            accessibilityLabel="Add the email you send from"
+          >
+            <Ionicons name="mail-outline" size={20} color="#B8924A" />
+            <View className="ml-3 flex-1">
+              <Text className="text-sm font-semibold text-bark dark:text-cream">Add the email you send from</Text>
+              <Text className="text-xs text-stone mt-0.5">
+                You signed in with Hide My Email. Add your real email address so plans you forward to plans@rally-hub.com reach your account.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={ic.subtle} />
+          </Pressable>
+        )}
+
+        {/* Link Sign in with Apple (iPhone) */}
+        {appleAvailable && !appleLinked && (
+          <Pressable
+            disabled={appleBusy}
+            className="bg-warm-white dark:bg-bark-light rounded-xl p-4 border border-parchment dark:border-rally-900 mb-3 flex-row items-center active:opacity-80"
+            onPress={handleLinkApple}
+            accessibilityLabel="Link Sign in with Apple"
+          >
+            <Ionicons name="logo-apple" size={20} color={ic.muted} />
+            <View className="ml-3 flex-1">
+              <Text className="text-sm font-semibold text-bark dark:text-cream">{appleBusy ? 'Linking…' : 'Link Sign in with Apple'}</Text>
+              <Text className="text-xs text-stone mt-0.5">Then Sign in with Apple opens this account.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={ic.subtle} />
+          </Pressable>
+        )}
+        {appleMsg ? <Text className="text-xs text-stone dark:text-parchment mb-3 px-1">{appleMsg}</Text> : null}
 
         {/* Change Password */}
         <Pressable
@@ -258,7 +342,7 @@ export default function AccountScreen() {
             <View className="rounded-xl p-4 border border-red-300 bg-red-50 dark:bg-red-900/20">
               <Text className="text-sm font-bold text-red-700">Delete your RallyHUB account?</Text>
               <Text className="text-xs text-red-700 mt-1 leading-4">
-                This permanently deletes your login, your saved logins and notes, your lesson history, and any athletes that only you manage, with their teams and tournaments. Athletes shared with a co-parent stay with them. This can't be undone.
+                {deleteCopy}
               </Text>
               <Text className="text-xs text-bark dark:text-cream mt-3 mb-1">Type DELETE to confirm</Text>
               <TextInput
