@@ -46,6 +46,19 @@ export async function getUserId(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
+/**
+ * Server-side master switch for in-app payments (platform_settings.payments_enabled,
+ * 00112). Off in 1.0: families pay coaches directly. Fails closed — a missing row,
+ * missing column or read error all count as disabled.
+ */
+export async function paymentsEnabled(): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.from('platform_settings').select('payments_enabled').maybeSingle();
+  if (error) return false;
+  return (data as any)?.payments_enabled === true;
+}
+
+export const paymentsDisabledResponse = () => json({ error: 'payments_disabled' }, 403);
+
 /** Take rate in basis points (1000 = 10%) — admin setting in platform_settings. */
 export async function getPlatformFeeBps(): Promise<number> {
   const { data } = await supabaseAdmin.from('platform_settings').select('platform_fee_bps').maybeSingle();
