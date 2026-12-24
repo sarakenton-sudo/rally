@@ -18,7 +18,7 @@ import {
   tomorrowScheduleText, weekAheadText, scheduleLine, localWeekday, type SlotSummary,
 } from '../_shared/reminders.ts';
 import { nightBeforeDue, weekAheadDue as familyWeekDue, nightBeforeText, weekAheadText as familyWeekText, gameTimeLabel, type FamilyItem } from '../_shared/familyAlerts.ts';
-import { gameDayDue, gameDayText, streamDue, streamText, newTournamentsText, dayNumber } from '../_shared/fanAlerts.ts';
+import { gameDayDue, gameDayText, streamDue, streamText, newTournamentsText, dayNumber, shortRange } from '../_shared/fanAlerts.ts';
 import { renderNotification, emailHtml, sendEmail, type Fallback, type Vars } from '../_shared/templates.ts';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
@@ -104,7 +104,7 @@ async function coachSettings(coachIds: string[]): Promise<Map<string, CoachSetti
 
 // ── Families: Sunday "week ahead" and night-before reminders (tournaments,
 // games, lessons), by kid. Parents and co-parents of each athlete. ──
-async function familyReminders(now: Date, pushes: Push[]) {
+async function familyReminders(now: Date, pushes: Push[], counts: { emails: number }) {
   const out = { familyWeek: 0, familyNight: 0 };
   const tz = DEFAULT_TZ;
   const { ymd: today, hour } = localParts(now, tz);
@@ -161,15 +161,23 @@ async function familyReminders(now: Date, pushes: Push[]) {
     // Claim first so overlapping runs never double-send.
     const { error } = await db.from('family_reminders_sent').insert({ user_id: userId, kind, ref_day: doWeek ? today : tomorrow });
     if (error) continue;
-    const fb = doWeek ? familyWeekText(mine) : nightBeforeText(mine);
-    pushes.push({ userId, title: fb.title, body: fb.body, data: { type: 'family_reminder' } });
+    const data = { type: 'family_reminder' };
+    let sent: boolean;
+    if (doWeek) {
+      const fb = familyWeekText(mine);
+      sent = await notify(userId, 'family_week_ahead', fb.vars, { title: fb.title, body: fb.body, channels: ['push'] }, data, pushes, counts);
+    } else {
+      const fb = nightBeforeText(mine);
+      sent = await notify(userId, 'family_night_before', { items: fb.body }, { ...fb, channels: ['push'] }, data, pushes, counts);
+    }
+    if (!sent) continue;
     if (doWeek) out.familyWeek++; else out.familyNight++;
   }
   return out;
 }
 
 // ── Guests on the app (fans): game day, live stream, new tournaments ──
-async function fanAlerts(now: Date, pushes: Push[]) {
+async function fanAlerts(now: Date, pushes: Push[], counts: { emails: number }) {
   const out = { fanGameDay: 0, fanStream: 0, fanNew: 0 };
   const { ymd: today, hour } = localParts(now, DEFAULT_TZ);
   const fansOf = async (rpc: string, args: Record<string, string>) =>
@@ -188,15 +196,25 @@ async function fanAlerts(now: Date, pushes: Push[]) {
         .eq('id', t.id).or(`fan_gameday_sent_on.is.null,fan_gameday_sent_on.neq.${today}`).select('id');
       if (!claimed?.length) continue;
       const venue = (t.venues ?? []).find((v: any) => v.is_confirmed) ?? t.venues?.[0];
-      const fb = gameDayText({ athlete, name: t.name, dayNum: dayNumber(t.start_date, today), days: dayNumber(t.start_date, t.end_date || t.start_date), venue: venue?.label, stream: label });
-      for (const u of await fansOf('tournament_fan_user_ids', { p_tournament_id: t.id })) pushes.push({ userId: u, ...fb, data });
+      const dayNum = dayNumber(t.start_date, today);
+      const fb = gameDayText({ athlete, name: t.name, dayNum, days: dayNumber(t.start_date, t.end_date || t.start_date), venue: venue?.label, stream: label });
+      const vars = {
+        athlete, tournament: t.name, day_number: dayNum,
+        venue: venue?.label ? ` · ${venue.label}` : '', watch: label ? ` · Watch on ${label}` : '',
+      };
+      const slug = dayNum === 1 ? 'fan_game_day_first' : 'fan_game_day_next';
+      for (const u of await fansOf('tournament_fan_user_ids', { p_tournament_id: t.id })) {
+        await notify(u, slug, vars, { ...fb, channels: ['push'] }, data, pushes, counts);
+      }
       out.fanGameDay++;
     } else if (streamDue(today, t, stream)) {
       const q = db.from('tournaments').update({ fan_stream_sent_url: stream }).eq('id', t.id);
       const { data: claimed } = await (t.fan_stream_sent_url == null ? q.is('fan_stream_sent_url', null) : q.eq('fan_stream_sent_url', t.fan_stream_sent_url)).select('id');
       if (!claimed?.length) continue;
       const fb = streamText({ athlete, name: t.name, label: label! });
-      for (const u of await fansOf('tournament_fan_user_ids', { p_tournament_id: t.id })) pushes.push({ userId: u, ...fb, data });
+      for (const u of await fansOf('tournament_fan_user_ids', { p_tournament_id: t.id })) {
+        await notify(u, 'fan_stream_live', { athlete, tournament: t.name, stream: label }, { ...fb, channels: ['push'] }, data, pushes, counts);
+      }
       out.fanStream++;
     }
   }
@@ -211,9 +229,15 @@ async function fanAlerts(now: Date, pushes: Push[]) {
       .in('id', ts.map((t) => t.id)).is('fan_new_sent_at', null).select('id, name, start_date, end_date');
     const upcoming = ((claimed ?? []) as any[]).filter((t) => (t.end_date || t.start_date) >= today);
     if (!upcoming.length) continue;
-    const fb = newTournamentsText(ts[0].seasons?.athletes?.first_name ?? 'your athlete', upcoming);
+    const athlete = ts[0].seasons?.athletes?.first_name ?? 'your athlete';
+    const fb = newTournamentsText(athlete, upcoming);
+    const first = [...upcoming].sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
+    const vars = { athlete, count: upcoming.length, tournament: first.name, dates: shortRange(first.start_date, first.end_date) };
+    const slug = upcoming.length === 1 ? 'fan_new_tournament' : 'fan_new_tournaments';
     const data = upcoming.length === 1 ? { type: 'fan_update', tournamentId: upcoming[0].id } : { type: 'fan_update' };
-    for (const u of await fansOf('athlete_fan_user_ids', { p_athlete_id: athleteId })) pushes.push({ userId: u, ...fb, data });
+    for (const u of await fansOf('athlete_fan_user_ids', { p_athlete_id: athleteId })) {
+      await notify(u, slug, vars, { ...fb, channels: ['push'] }, data, pushes, counts);
+    }
     out.fanNew++;
   }
   return out;
@@ -441,8 +465,8 @@ serve(async (req: Request) => {
     }
   }
 
-  const fans = await fanAlerts(now, pushes);
-  const family = await familyReminders(now, pushes).catch((e) => { console.error('[family reminders]', e); return {}; });
+  const fans = await fanAlerts(now, pushes, counts);
+  const family = await familyReminders(now, pushes, counts).catch((e) => { console.error('[family reminders]', e); return {}; });
   const delivered = await sendPushes(pushes);
   return json({ ...counts, ...fans, ...family, pushes: pushes.length, delivered });
 });

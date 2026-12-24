@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { renderNotification } from '../_shared/templates.ts';
 
 const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
 const TWILIO_AUTH_TOKEN = Deno.env.get('TWILIO_AUTH_TOKEN') ?? '';
@@ -65,7 +66,17 @@ serve(async (req: Request) => {
 
     const email = String(lead.email).slice(0, 120);
     const source = String(lead.source || 'unknown').slice(0, 40);
-    const smsBody = `New RALLY lead: ${email} (source: ${source})`;
+    // Admin template 'new_lead_alert' (category operator): on/off, sms channel, wording.
+    // The text is the template body; built-in wording is the fallback.
+    const tpl = await renderNotification(db, 'new_lead_alert', { email, source }, {
+      title: 'New RALLY lead', body: `New RALLY lead: ${email} (source: ${source})`, channels: ['sms'],
+    });
+    if (!tpl.sms) {
+      return new Response(JSON.stringify({ success: true, skipped: 'off in admin' }), {
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+      });
+    }
+    const smsBody = tpl.body;
 
     console.log('[notify-new-lead] Sending SMS to admin:', smsBody);
 

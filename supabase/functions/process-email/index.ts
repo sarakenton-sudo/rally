@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { classifyEmail } from '../_shared/classify-email.ts';
 import { isEnforced, hasAiConsent } from '../_shared/aiConsent.ts';
-import { emailHtml, sendEmail } from '../_shared/templates.ts';
+import { emailHtml, sendEmail, renderNotification } from '../_shared/templates.ts';
 
 const CLAUDE_API_KEY = Deno.env.get('CLAUDE_API_KEY') ?? '';
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
@@ -258,34 +258,27 @@ async function processForUser(
   // No auto-import: user must review AI extraction and explicitly import from email detail page
   // (Previously: autoApplyToTournament was called here to auto-create bookings)
 
-  // Trigger notifications for actionable classifications
-  if (classification === 'stay_and_play' || classification === 'travel_confirmation') {
+  // Trigger notifications for actionable classifications. Wording/channels/on-off
+  // come from the admin template (notification_templates) via send-notification;
+  // title/body here are the built-in fallback. {{message}} = the AI summary, or
+  // the generic line when there is none.
+  const NOTIFY: Record<string, { slug: string; type: string; title: string; message: string }> = {
+    stay_and_play: { slug: 'hotel_booking_detected', type: 'custom', title: 'Hotel Booking Detected', message: `New stay and play email from ${email.from}: "${email.subject}"` },
+    travel_confirmation: { slug: 'travel_confirmation_detected', type: 'custom', title: 'Travel Confirmation Detected', message: `New travel confirmation email from ${email.from}: "${email.subject}"` },
+    schedule_change: { slug: 'schedule_change', type: 'schedule_change', title: 'Schedule Change Detected', message: `Schedule update from ${email.from}: "${email.subject}"` },
+    coach_announcement: { slug: 'email_coach_announcement', type: 'custom', title: 'Coach Announcement', message: email.subject },
+  };
+  const n = NOTIFY[classification];
+  if (n) {
+    const message = summary || n.message;
     await supabase.functions.invoke('send-notification', {
       body: {
         user_id: config.user_id,
-        type: 'custom',
-        title: classification === 'stay_and_play' ? 'Hotel Booking Detected' : 'Travel Confirmation Detected',
-        body: summary || `New ${classification.replace('_', ' ')} email from ${email.from}: "${email.subject}"`,
-        data: { emailId: stored.id },
-      },
-    });
-  } else if (classification === 'schedule_change') {
-    await supabase.functions.invoke('send-notification', {
-      body: {
-        user_id: config.user_id,
-        type: 'schedule_change',
-        title: 'Schedule Change Detected',
-        body: summary || `Schedule update from ${email.from}: "${email.subject}"`,
-        data: { emailId: stored.id },
-      },
-    });
-  } else if (classification === 'coach_announcement') {
-    await supabase.functions.invoke('send-notification', {
-      body: {
-        user_id: config.user_id,
-        type: 'custom',
-        title: 'Coach Announcement',
-        body: summary || email.subject,
+        type: n.type,
+        slug: n.slug,
+        vars: { message, summary: summary ?? '', sender: email.from, subject: email.subject },
+        title: n.title,
+        body: message,
         data: { emailId: stored.id },
       },
     });
@@ -348,13 +341,19 @@ async function nudgeAiConsent(supabase: ReturnType<typeof createClient>, userId:
     .select('id');
   if (!claimed?.length) return;
 
-  const title = 'Turn on AI to import your emails';
   const shortSubject = subject ? `"${subject.slice(0, 80)}"` : 'your email';
-  const body = `We saved ${shortSubject} in your RallyHUB inbox but didn't read it, because AI reading is off. ` +
-    'To pull out booking details automatically, turn it on in Settings > Forward Your Details. ' +
-    'RallyHUB uses AI from Anthropic (Claude) for this.';
+  // Admin template 'ai_consent_needed' (notification_templates); built-in wording below.
+  const tpl = await renderNotification(supabase, 'ai_consent_needed', { email_subject: shortSubject }, {
+    title: 'Turn on AI to import your emails',
+    body: `We saved ${shortSubject} in your RallyHUB inbox but didn't read it, because AI reading is off. ` +
+      'To pull out booking details automatically, turn it on in Settings > Forward Your Details. ' +
+      'RallyHUB uses AI from Anthropic (Claude) for this.',
+    channels: ['push', 'email'],
+  });
+  if (tpl.source === 'off') return;
+  const { title, body } = tpl;
 
-  const { data: tokens } = await supabase.from('push_tokens').select('token').eq('user_id', userId);
+  const { data: tokens } = tpl.push ? await supabase.from('push_tokens').select('token').eq('user_id', userId) : { data: [] };
   const messages = ((tokens ?? []) as any[]).map((t) => ({ to: t.token, title, body, sound: 'default', data: { type: 'ai_consent_needed' } }));
   if (messages.length) {
     await fetch(EXPO_PUSH_URL, {
@@ -364,7 +363,7 @@ async function nudgeAiConsent(supabase: ReturnType<typeof createClient>, userId:
     }).catch((e) => console.error('[process-email] push', e));
   }
 
-  if (SENDGRID_API_KEY) {
+  if (tpl.email && SENDGRID_API_KEY) {
     const { data } = await supabase.auth.admin.getUserById(userId);
     const to = data?.user?.email;
     if (to) await sendEmail(SENDGRID_API_KEY, to, title, emailHtml(body));

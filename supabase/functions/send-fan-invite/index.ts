@@ -3,6 +3,7 @@
 // Creates the invite code if needed (as the caller, so RLS/ownership applies).
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { renderNotification } from '../_shared/templates.ts';
 
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -40,10 +41,18 @@ serve(async (req) => {
   const athlete = (invite as any)?.athlete_first_name || 'our athlete';
   const first = String(guest.name ?? '').trim().split(' ')[0];
   const link = `https://rally-hub.com/fan/${code}`;
-  const subject = `Follow ${athlete}'s volleyball season on RallyHUB`;
+  // Admin template 'fan_invite' (notification_templates): subject + main paragraph.
+  // Greeting, button, fan code and footer stay as built.
+  const tpl = await renderNotification(admin, 'fan_invite', { from, athlete, guest: first, code }, {
+    title: `Follow ${athlete}'s volleyball season on RallyHUB`,
+    body: `${from} invited you to follow ${athlete}'s season on RallyHUB: every tournament's dates and location, and live stream and ticket links, all in one place.`,
+    channels: ['email'],
+  });
+  if (!tpl.email) return json({ code, emailed: false, email_status: 'off in admin' });
+  const subject = tpl.title;
   const html = `
     <p>${first ? `Hi ${esc(first)},` : 'Hi,'}</p>
-    <p>${esc(from)} invited you to follow ${esc(athlete)}'s season on RallyHUB: every tournament's dates and location, and live stream and ticket links, all in one place.</p>
+    <p>${esc(tpl.body).replace(/\n/g, '<br>')}</p>
     <p><a href="${link}" style="display:inline-block;background:#3B82B0;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold">Follow ${esc(athlete)}</a></p>
     <p>On iPhone, <a href="${APP_STORE_URL}">get the free RallyHUB app</a> and enter fan code <b>${code}</b> when you sign up.</p>
     <p style="color:#6B8BA8;font-size:13px">You're getting this because ${esc(from)} added you as a guest in RallyHUB.</p>`;

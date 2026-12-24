@@ -111,7 +111,7 @@ describe('notification templates', () => {
   });
   it('uses the admin template and its channels', () => {
     expect(applyTemplate({ title_template: 'Hi {{athlete}}', body_template: 'At {{time}}', channels: ['push', 'email'], is_active: true }, { athlete: 'Drue', time: '4 PM' }, fb))
-      .toEqual({ title: 'Hi Drue', body: 'At 4 PM', push: true, email: true, source: 'template' });
+      .toEqual({ title: 'Hi Drue', body: 'At 4 PM', push: true, email: true, sms: false, source: 'template' });
   });
   it('falls back when the template is missing', () => {
     expect(applyTemplate(null, {}, fb)).toMatchObject({ title: 'Fallback title', push: true, email: false, source: 'fallback' });
