@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Support — RallyHUB</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,700&family=Nunito+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#1E3A5F;--steel:#3B82B0;--teal:#6A9E8A;--mist:#8FA8BF;--frost:#D8E2EC;--ice:#F4F6F8;}
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{font-family:'Nunito Sans',sans-serif;color:var(--navy);background:var(--ice);overflow-x:hidden;}
+
+/* NAV */
+nav{position:fixed;top:0;left:0;right:0;z-index:100;background:rgba(30,58,95,0.97);backdrop-filter:blur(12px);padding:0 48px;height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.07);}
+.nav-logo{display:flex;align-items:center;gap:6px;text-decoration:none;}
+.nav-links{display:flex;align-items:center;gap:32px;}
+.nav-links a{font-size:13px;font-weight:600;color:rgba(255,255,255,0.6);text-decoration:none;transition:color 0.2s;}
+.nav-links a:hover{color:white;}
+.nav-cta{background:var(--steel)!important;color:white!important;padding:9px 22px;border-radius:9px;font-weight:800!important;opacity:1!important;transition:background 0.2s,transform 0.15s!important;}
+.nav-cta:hover{background:#2d6a96!important;transform:translateY(-1px);}
+
+/* HERO */
+.policy-hero{padding:140px 48px 60px;background:var(--navy);text-align:center;}
+.policy-eyebrow{font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;color:var(--steel);margin-bottom:16px;}
+.policy-headline{font-family:'Nunito',sans-serif;font-weight:900;font-size:clamp(32px,4vw,52px);color:white;letter-spacing:-0.03em;line-height:1.08;margin-bottom:20px;}
+.policy-effective{font-size:14px;color:rgba(255,255,255,0.45);font-weight:600;}
+
+/* CONTENT */
+.policy-content{max-width:760px;margin:0 auto;padding:64px 32px 100px;}
+.policy-content p{font-size:16px;font-weight:400;color:#2a4a66;line-height:1.85;margin-bottom:20px;}
+.policy-content .intro{font-size:18px;font-weight:500;color:var(--navy);line-height:1.8;margin-bottom:28px;}
+.policy-content h2{font-family:'Nunito',sans-serif;font-weight:800;font-size:22px;color:var(--navy);margin-top:48px;margin-bottom:16px;letter-spacing:-0.02em;}
+.policy-content h3{font-family:'Nunito',sans-serif;font-weight:700;font-size:17px;color:var(--steel);margin-top:24px;margin-bottom:10px;}
+.policy-content ul{margin:0 0 20px 24px;padding:0;}
+.policy-content ul li{font-size:16px;color:#2a4a66;line-height:1.85;margin-bottom:6px;list-style:disc;}
+.policy-content a{color:var(--steel);text-decoration:underline;font-weight:600;transition:color 0.2s;}
+.policy-content a:hover{color:var(--navy);}
+
+/* FOOTER */
+footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);padding:32px 48px;}
+.footer-inner{max-width:1100px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;}
+.footer-logo{display:flex;align-items:center;gap:6px;margin-bottom:6px;}
+.f-tag{font-size:14px;font-weight:700;color:rgba(255,255,255,0.45);margin-top:8px;font-family:'Nunito',sans-serif;}
+.footer-right{font-size:13px;color:rgba(255,255,255,0.4);text-align:right;line-height:1.8;}
+.footer-right a{color:rgba(255,255,255,0.45);text-decoration:none;transition:color 0.2s;}
+.footer-right a:hover{color:white;}
+
+@media(max-width:768px){
+  nav{padding:0 20px;}
+  .nav-links{display:none;}
+  .policy-hero{padding:110px 24px 48px;}
+  .policy-content{padding:48px 24px 80px;}
+  .policy-content p,.policy-content ul li{font-size:15px;}
+  .policy-content .intro{font-size:16px;}
+  .policy-content h2{font-size:20px;margin-top:40px;}
+  footer{padding:24px 20px;}
+  .footer-inner{flex-direction:column;gap:16px;text-align:center;}
+  .footer-right{text-align:center;}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="nav-logo">
+    <img src="/rallyhub_lockup_white.png" style="height:64px;object-fit:contain;" alt="RallyHUB">
+  </a>
+  <div class="nav-links">
+    <a href="/">Home</a>
+    <a href="/auth?signup=true" class="nav-cta">Sign Up Free</a>
+  </div>
+</nav>
+
+<section class="policy-hero">
+  <div class="policy-eyebrow">Help</div>
+  <h1 class="policy-headline">RallyHUB Support</h1>
+  <div class="policy-effective">We answer every email, usually within one business day.</div>
+</section>
+
+<div class="policy-content">
+  <p class="intro">RallyHUB keeps a club volleyball family's season in one place: tournaments and games, hotels and flights with their cancellation deadlines, team codes and logins, the people who follow along, and private lessons with coaches. Coaches use it to list lessons, take bookings and keep their schedule.</p>
+
+  <h2>Contact us</h2>
+  <p>Email <a href="mailto:hello@rally-hub.com">hello@rally-hub.com</a> with any question, bug or idea. Tell us which iPhone you use and what you were doing, and a screenshot helps.</p>
+
+  <h2>Delete your account</h2>
+  <p>You can delete your account and its data from inside the app at any time:</p>
+  <ul>
+    <li><strong>Parents:</strong> Settings &rarr; Account &amp; Co-Parent &rarr; Delete my account</li>
+    <li><strong>Coaches:</strong> Business tab &rarr; Delete my account</li>
+  </ul>
+  <p>If you can't sign in, email <a href="mailto:hello@rally-hub.com">hello@rally-hub.com</a> from the address on your account and we'll delete it for you.</p>
+
+  <h2>Common questions</h2>
+  <h3>A hotel or flight isn't showing on its tournament</h3>
+  <p>Open the booking and pick the tournament from the list. Each tournament shows its dates, so you can tell this season's event from last season's.</p>
+  <h3>Saved passwords won't show</h3>
+  <p>Saved passwords open with Face ID or your iPhone passcode. If your phone has no passcode, set one in the iPhone's Settings first.</p>
+
+  <h2>Policies</h2>
+  <p>Read our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Use</a>.</p>
+</div>
+
+<footer>
+  <div class="footer-inner">
+    <div>
+      <div class="footer-logo">
+        <img src="/rallyhub_lockup_white.png" style="height:56px;object-fit:contain;" alt="RallyHUB">
+      </div>
+      <div class="f-tag">Built by club parents, for club parents.</div>
+    </div>
+    <div class="footer-right">&copy; 2026 Quiet Standard Consulting LLC<br>Dripping Springs, Texas &middot; <a href="mailto:hello@rally-hub.com">hello@rally-hub.com</a><br><a href="/terms">Terms of Use</a> &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/support">Support</a></div>
+  </div>
+</footer>
+
+<script async type='text/javascript' src='https://static.klaviyo.com/onsite/js/R7DNuq/klaviyo.js?company_id=R7DNuq'></script>
+<script type="text/javascript">
+!function(){if(!window.klaviyo){window._klOnsite=window._klOnsite||[];try{window.klaviyo=new Proxy({},{get:function(n,i){return"push"===i?function(){var n;(n=window._klOnsite).push.apply(n,arguments)}:function(){for(var n=arguments.length,o=new Array(n),w=0;w<n;w++)o[w]=arguments[w];var t="function"==typeof o[o.length-1]?o.pop():void 0,e=new Promise((function(n){window._klOnsite.push([i].concat(o,[function(i){t&&t(i),n(i)}]))}));return e}}})}catch(n){window.klaviyo=window.klaviyo||[],window.klaviyo.push=function(){var n;(n=window._klOnsite).push.apply(n,arguments)}}}}();
+</script>
+</body>
+</html>
