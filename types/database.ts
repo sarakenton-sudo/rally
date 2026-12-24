@@ -88,6 +88,10 @@ export interface UserProfile {
   account_type: AccountType;
   display_name: string | null;
   avatar_url?: string | null;
+  // AI consent (00111): null = never asked
+  ai_consent?: boolean | null;
+  ai_consent_at?: string | null;
+  ai_consent_nudged_at?: string | null;
   created_at: string;
   updated_at: string;
 }
