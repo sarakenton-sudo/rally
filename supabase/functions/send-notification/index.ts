@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getCaller, isServiceRoleCall } from '../_shared/callerAuth.ts';
 
 const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
 const TWILIO_AUTH_TOKEN = Deno.env.get('TWILIO_AUTH_TOKEN') ?? '';
@@ -38,25 +39,46 @@ serve(async (req: Request) => {
         status: 410, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
       });
     }
-    const { user_id, type, tournament_id, guest_ids, title, body, data } = payload;
+    const { user_id, type, tournament_id, title, body, data } = payload;
+    let guest_ids = payload.guest_ids;
 
     if (!user_id || !title || !body) {
       return jsonResponse({ error: 'Missing required fields: user_id, title, body' }, 400);
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Server-to-server (process-email) may notify any user. A signed-in app user
+    // may only push to themselves and text guests of athletes they manage.
+    if (!isServiceRoleCall(req)) {
+      const caller = await getCaller(supabase, req);
+      if (!caller) return jsonResponse({ error: 'Not authenticated' }, 401);
+      if (user_id !== caller.id) return jsonResponse({ error: 'Forbidden' }, 403);
+      if (guest_ids && guest_ids.length > 0) {
+        const { data: managed } = await supabase
+          .from('admin_athletes')
+          .select('athlete_id')
+          .eq('admin_id', caller.id)
+          .eq('permission', 'manage');
+        const athleteIds = (managed ?? []).map((m: { athlete_id: string }) => m.athlete_id);
+        const { data: allowed } = athleteIds.length
+          ? await supabase.from('guests').select('id').in('id', guest_ids).in('athlete_id', athleteIds)
+          : { data: [] as { id: string }[] };
+        guest_ids = (allowed ?? []).map((g: { id: string }) => g.id);
+      }
+    }
+
     const results: { channel: string; guest_id: string | null; status: string; error?: string }[] = [];
 
-    // 1. Send push notification to the parent (app user)
-    const { data: sessions } = await supabase
-      .from('app_sessions')
-      .select('push_token')
-      .eq('user_id', user_id)
-      .not('push_token', 'is', null);
+    // 1. Push to the parent's registered devices (push_tokens, 00065)
+    const { data: tokens } = await supabase
+      .from('push_tokens')
+      .select('token')
+      .eq('user_id', user_id);
 
-    if (sessions && sessions.length > 0) {
-      for (const session of sessions) {
-        const pushResult = await sendExpoPush(session.push_token, title, body, data);
+    if (tokens && tokens.length > 0) {
+      for (const t of tokens as { token: string }[]) {
+        const pushResult = await sendExpoPush(t.token, title, body, data);
         results.push({ channel: 'push', guest_id: null, status: pushResult.ok ? 'sent' : 'failed', error: pushResult.error });
 
         // Log to notification_log

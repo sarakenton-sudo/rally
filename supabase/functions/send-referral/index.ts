@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getCaller } from '../_shared/callerAuth.ts';
 
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
@@ -35,35 +36,67 @@ serve(async (req: Request) => {
     const payload: SendReferralPayload = await req.json();
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    let referrerUserId = payload.referrer_user_id;
-    let referredEmail = payload.referred_email;
-    let referredPhone = payload.referred_phone;
-    let referralId = payload.referral_id;
+    // Signed-in callers only, and only for their own referral / invite rows.
+    // The recipient always comes from the database, never from the payload alone.
+    const caller = await getCaller(supabase, req);
+    if (!caller) return jsonResponse({ error: 'Not authenticated' }, 401);
+
+    const referrerUserId = caller.id;
+    let referredEmail: string | null = null;
+    let referralId: string | null = null;
     const inviteCode = payload.invite_code ?? null;
-    const inviteType = payload.invite_type ?? 'referral';
+    let inviteType: 'referral' | 'coparent' | 'athlete' = 'referral';
+    const norm = (e: string | null | undefined) => (e ?? '').trim().toLowerCase();
 
-    // If referral_id provided, look up the record
-    if (referralId && !referrerUserId) {
-      const { data: referral, error } = await supabase
+    if (inviteCode) {
+      // Co-parent / athlete login invite: the caller must have sent it, or manage
+      // the athlete it is for, and it must still be pending.
+      const { data: invite } = await supabase
+        .from('athlete_invites')
+        .select('inviter_id, athlete_id, email, invite_type, status')
+        .eq('invite_code', inviteCode)
+        .maybeSingle();
+      if (!invite || invite.status !== 'pending') return jsonResponse({ error: 'Invite not found' }, 404);
+      if (invite.inviter_id !== caller.id) {
+        const { data: perm } = await supabase
+          .from('admin_athletes')
+          .select('permission')
+          .eq('admin_id', caller.id)
+          .eq('athlete_id', invite.athlete_id)
+          .maybeSingle();
+        if (perm?.permission !== 'manage') return jsonResponse({ error: 'Forbidden' }, 403);
+      }
+      if (payload.referred_email && norm(payload.referred_email) !== norm(invite.email)) {
+        return jsonResponse({ error: 'Email does not match the invite' }, 400);
+      }
+      referredEmail = invite.email;
+      inviteType = invite.invite_type === 'athlete' ? 'athlete' : 'coparent';
+    } else if (payload.referral_id) {
+      referralId = payload.referral_id;
+      // Refer-a-friend: the referral row must be the caller's own.
+      const { data: referral } = await supabase
         .from('referrals')
-        .select('*')
+        .select('referrer_user_id, referred_email')
         .eq('id', referralId)
-        .single();
-
-      if (error || !referral) {
+        .maybeSingle();
+      if (!referral || referral.referrer_user_id !== caller.id) {
         return jsonResponse({ error: 'Referral not found' }, 404);
       }
-
-      referrerUserId = referral.referrer_user_id;
+      // Cap refer-a-friend emails per user per day.
+      const since = new Date(Date.now() - 86_400_000).toISOString();
+      const { count } = await supabase
+        .from('referrals')
+        .select('id', { count: 'exact', head: true })
+        .eq('referrer_user_id', caller.id)
+        .gte('created_at', since);
+      if ((count ?? 0) > 20) return jsonResponse({ error: 'Too many invites today' }, 429);
       referredEmail = referral.referred_email;
-      referredPhone = referral.referred_phone;
+    } else {
+      return jsonResponse({ error: 'Missing referral_id or invite_code' }, 400);
     }
 
-    if (!referrerUserId) {
-      return jsonResponse({ error: 'Missing referrer_user_id or referral_id' }, 400);
-    }
-    if (!referredEmail && !referredPhone) {
-      return jsonResponse({ error: 'No referred_email or referred_phone provided' }, 400);
+    if (!referredEmail) {
+      return jsonResponse({ error: 'No email on the invite' }, 400);
     }
 
     // Look up referrer name

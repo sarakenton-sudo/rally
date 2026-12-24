@@ -8,6 +8,7 @@ import SeasonSwitcher from '@/components/SeasonSwitcher';
 import QuickAddSheet from '@/components/QuickAddSheet';
 import AiConsentPrompt from '@/components/AiConsentPrompt';
 import { CORAL } from '@/lib/colors';
+import { useAuth } from '@/providers/AuthProvider';
 
 const logoWhite = require('@/assets/images/rallyhub_lockup_white.png');
 
@@ -66,6 +67,8 @@ const hidden = { href: null } as const;
  */
 export default function TabLayout() {
   const [addOpen, setAddOpen] = useState(false);
+  // Athlete logins are view-only: no center + button.
+  const readOnly = useAuth().userProfile?.role === 'athlete';
   const icon = (name: keyof typeof Ionicons.glyphMap) => ({ color, size }: { color: string; size: number }) => <Ionicons name={name} size={size} color={color} />;
   return (
     <View style={{ flex: 1 }}>
@@ -82,7 +85,7 @@ export default function TabLayout() {
         <Tabs.Screen name="season" options={{ title: 'Schedule', tabBarIcon: icon('calendar') }} />
         <Tabs.Screen
           name="add"
-          options={{
+          options={readOnly ? { title: '', ...hidden } : {
             title: '',
             tabBarAccessibilityLabel: 'Add',
             // Not a real screen: the center button opens the + sheet.
@@ -100,7 +103,7 @@ export default function TabLayout() {
         <Tabs.Screen name="athlete" options={{ title: 'Athletes', ...hidden }} />
         <Tabs.Screen name="hub" options={{ title: 'Settings', ...hidden }} />
       </Tabs>
-      <QuickAddSheet visible={addOpen} onClose={() => setAddOpen(false)} />
+      {!readOnly && <QuickAddSheet visible={addOpen} onClose={() => setAddOpen(false)} />}
       <AiConsentPrompt />
     </View>
   );

@@ -142,7 +142,8 @@ export default function TournamentDetailScreen() {
   const { refresh, isRefreshing } = useDataRefresh();
 
 
-  const { user } = useAuth();
+  const { user, userProfile } = useAuth();
+  const readOnly = userProfile?.role === 'athlete'; // athlete logins are view-only
   const removeTournament = useSeasonStore((s) => s.removeTournament);
   const updateTournamentStore = useSeasonStore((s) => s.updateTournament);
   const removeHotelBooking = useSeasonStore((s) => s.removeHotelBooking);
@@ -256,12 +257,12 @@ export default function TournamentDetailScreen() {
               <Ionicons name="chevron-back" size={20} color="white" />
               <Text className="text-white text-sm ml-0.5">Season</Text>
             </Pressable>
-            <Pressable
+            {!readOnly && <Pressable
               onPress={() => router.push({ pathname: '/tournament/edit', params: { editId: tournament.id } })}
               className="p-2 active:opacity-70"
             >
               <Ionicons name="create-outline" size={22} color="white" />
-            </Pressable>
+            </Pressable>}
           </View>
 
           <Text className="text-2xl font-bold text-white" style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 8 }}>{tournament.name}</Text>
@@ -1084,7 +1085,7 @@ export default function TournamentDetailScreen() {
           </Pressable>
 
           {/* DELETE TOURNAMENT */}
-          <Pressable
+          {!readOnly && <Pressable
             className="bg-red-50 dark:bg-red-900/20 rounded-xl py-4 items-center mt-8 active:opacity-80"
             onPress={handleDeleteTournament}
           >
@@ -1094,7 +1095,7 @@ export default function TournamentDetailScreen() {
                 Delete Tournament
               </Text>
             </View>
-          </Pressable>
+          </Pressable>}
         </View>
       </ScrollView>
       <GlobalAddFAB />
