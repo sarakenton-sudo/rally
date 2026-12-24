@@ -10,6 +10,7 @@ import type { UserProfile, AccountType } from '@/types/database';
 import { resetStores } from '@/lib/resetStores';
 import { applyPendingMarketing } from '@/lib/marketing';
 import { takeFanCode, acceptFanInvite } from '@/lib/fan';
+import { takeInviteCode } from '@/lib/pendingInvite';
 
 interface AuthContextType {
   session: Session | null;
@@ -101,6 +102,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (fanCode) {
       const r = await acceptFanInvite(fanCode);
       if (!r.error) {
+        const { data: again } = await supabase.from('user_profiles').select('*').eq('id', userId).single();
+        if (again) profile = again as UserProfile;
+      }
+    }
+    // Invite code typed on the sign-in screen before Apple/Google (or email
+    // sign-in): applied now that the account exists. Same routing as
+    // acceptInvite: 8-character codes are fan invites, the rest athlete invites.
+    const invite = takeInviteCode();
+    if (invite) {
+      const r = invite.replace(/[^a-zA-Z0-9]/g, '').length === 8
+        ? await acceptFanInvite(invite)
+        : await (supabase.rpc as any)('accept_athlete_invite', { code: invite }).then(
+            ({ data: res, error: e }: any) => ({ error: e?.message ?? ((res as any)?.success ? null : (res as any)?.error ?? 'invite failed') }),
+          );
+      if (r.error) console.warn('[Auth] invite code not applied:', r.error);
+      else {
         const { data: again } = await supabase.from('user_profiles').select('*').eq('id', userId).single();
         if (again) profile = again as UserProfile;
       }

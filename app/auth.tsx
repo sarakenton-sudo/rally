@@ -8,6 +8,7 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import type { AccountType } from '@/types/database';
 import { rememberCoachInvite } from '@/lib/coachInvites';
 import { rememberFanCode, checkFanCode } from '@/lib/fan';
+import { rememberInviteCode } from '@/lib/pendingInvite';
 import { useLocalSearchParams } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { savePendingMarketing, MARKETING_CONSENT_LABEL } from '@/lib/marketing';
@@ -70,6 +71,7 @@ export default function AuthScreen() {
     setMessage(null);
     if (isSignUp) savePendingMarketing(marketing, 'signup_apple');
     if (!(await fanCodeOk())) return;
+    rememberTypedInvite();
     const { error } = await signInWithApple(isSignUp ? accountType : undefined);
     if (error) setMessage({ text: error, type: 'error' });
   };
@@ -91,6 +93,9 @@ export default function AuthScreen() {
     const c = String(params.fan ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
     if (c) { setIsFan(true); setFanCode(c); setIsSignUp(true); }
   }, [params.fan]);
+  // Co-parent/athlete invite code: Apple, Google and email sign-in apply it
+  // after the account is signed in (AuthProvider). Email sign-up applies it directly.
+  const rememberTypedInvite = () => { if (hasInviteCode && !hasFanCode && inviteCode.trim()) rememberInviteCode(inviteCode.trim()); };
   // Accepted after sign-up (AuthProvider), which routes the new account to the fan view.
   const rememberTypedFanCode = () => { if (hasFanCode && fanCode.trim()) rememberFanCode(fanCode.trim()); };
   /** Fans: check the code before creating the account, so a typo gets a clear message. */
@@ -130,6 +135,7 @@ export default function AuthScreen() {
         setMessage({ text: 'Account created! Check your email for a confirmation link, then sign in.', type: 'success' });
         setIsSignUp(false);
       } else {
+        rememberTypedInvite();
         const { error } = await signIn(email.trim(), password);
         setLoading(false);
         if (error) { setMessage({ text: `Sign in error: ${error}`, type: 'error' }); return; }
@@ -147,6 +153,7 @@ export default function AuthScreen() {
     // Google can't carry the Coach choice itself — pass it so it's applied after sign-in.
     if (isSignUp) savePendingMarketing(marketing, 'signup_google');
     if (!(await fanCodeOk())) { setGoogleLoading(false); return; }
+    rememberTypedInvite();
     const { error } = await signInWithGoogle(isSignUp ? accountType : undefined);
     setGoogleLoading(false);
     if (error) setMessage({ text: error, type: 'error' });
