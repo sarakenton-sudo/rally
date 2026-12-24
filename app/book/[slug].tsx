@@ -101,7 +101,7 @@ export default function PublicBookingPage() {
   const c = page.coach;
   const badges = [
     c.safesport_status === 'verified' ? { icon: 'shield-checkmark' as const, label: 'SafeSport verified' } : c.safesport_status === 'self_attested' ? { icon: 'shield-outline' as const, label: 'SafeSport (self-reported)' } : null,
-    c.identity_verified ? { icon: 'finger-print' as const, label: 'ID verified by Stripe' } : null,
+    PAYMENTS_ENABLED && c.identity_verified ? { icon: 'finger-print' as const, label: 'ID verified by Stripe' } : null,
     ...(c.certifications ?? []).map((x) => ({ icon: 'ribbon-outline' as const, label: x.label })),
   ].filter(Boolean) as { icon: keyof typeof Ionicons.glyphMap; label: string }[];
 
@@ -241,7 +241,7 @@ export default function PublicBookingPage() {
             </Text>
           </Pressable>
           <Text style={{ color: muted, fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-            {session || isEmbed ? `${c.display_name} confirms before anything is charged.` : 'Free RallyHUB account needed — takes a minute.'}
+            {session || isEmbed ? (PAYMENTS_ENABLED && c.accepts_payments ? `${c.display_name} confirms before anything is charged.` : `${c.display_name} confirms your time. You pay them directly.`) : 'Free RallyHUB account needed — takes a minute.'}
           </Text>
         </View>
       )}
