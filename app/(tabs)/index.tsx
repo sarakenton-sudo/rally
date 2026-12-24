@@ -19,6 +19,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { fetchMyUpcomingLessons, hideFamilyLesson, fetchMyCoaches, fetchMyRescheduleProposals, respondToReschedule, isSupabaseConfigured as coachingConfigured, type ParentLesson, type RescheduleProposal } from '@/lib/coach';
 import { showToast } from '@/components/Toast';
 import { fetchMyCharges, type ParentCharge } from '@/lib/payments';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import { fetchMyCoachInvites } from '@/lib/coachInvites';
 import { pickNextUp, showCoachInvitePrompt, groupByMonth } from '@/lib/nextUp';
 import AthleteCredentialCard from '@/components/AthleteCredentialCard';
@@ -99,7 +100,7 @@ export default function HomeScreen() {
     if (!coachingConfigured) return;
     fetchMyCoaches().then(({ data }) => setHasCoaches(data.some((c) => c.user_id !== user?.id)));
     fetchMyCoachInvites().then((inv) => setLastInviteAt(inv[0]?.last_sent_at ?? null));
-    fetchMyCharges().then((rows) => setFailedCharges(rows.filter((r) => r.payment_status === 'failed' && r.status !== 'cancelled')));
+    if (PAYMENTS_ENABLED) fetchMyCharges().then((rows) => setFailedCharges(rows.filter((r) => r.payment_status === 'failed' && r.status !== 'cancelled')));
     getPref(INVITE_DISMISS_KEY).then(setInviteDismissedAt);
     fetchMyRescheduleProposals().then(setProposals);
   }, [user?.id]);
@@ -306,20 +307,21 @@ export default function HomeScreen() {
       const d = daysUntil(earliest.cancellation_deadline!);
       if (d > 30) continue;
       const t = seasonTournaments.find((t) => t.id === tid);
+      if (!t) continue; // tournament not in this season's list — nothing to open
       cards.push({
         priority: 3,
-        text: `Pick your hotel for ${t?.name ?? 'tournament'}`,
+        text: `Pick your hotel for ${t.name}`,
         subtitle: `${hotels.length} hotels booked — first cancellation deadline ${d === 0 ? 'today' : `in ${d} day${d !== 1 ? 's' : ''}`}`,
         icon: 'alert-circle',
         color: '#dc2626',
         bgColor: '#FEE2E2',
-        onPress: t ? () => router.push(`/tournament/${t.id}`) : () => {},
+        onPress: () => router.push(`/tournament/${t.id}`),
       });
     }
 
 
     // A coach lesson payment that failed — the family needs to update their card.
-    for (const c of failedCharges) {
+    for (const c of PAYMENTS_ENABLED ? failedCharges : []) {
       cards.push({
         priority: 1,
         text: `Lesson payment didn't go through`,
