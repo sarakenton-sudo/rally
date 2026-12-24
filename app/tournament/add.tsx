@@ -16,6 +16,7 @@ import { notifySuccess } from '@/lib/haptics';
 import type { Tournament } from '@/types/database';
 import TeamPicker, { useTeamChoice, resolveTeamChoice } from '@/components/TeamPicker';
 import { currentSeasonLabel, seasonMatches } from '@/lib/seasons';
+import { toLocalYMD } from '@/lib/dates';
 
 export default function AddTournamentScreen() {
   const ic = useIconColors();
@@ -42,7 +43,7 @@ export default function AddTournamentScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Team — guessed from the start date; parent can pick another or create one.
-  const startYmd = startDate ? startDate.toISOString().split('T')[0] : '';
+  const startYmd = startDate ? toLocalYMD(startDate) : '';
   const { choice: teamChoice, setChoice: setTeamChoice } = useTeamChoice(startYmd ? [startYmd] : []);
   const setActiveSeasonId = useSeasonStore((s) => s.setActiveSeasonId);
   const adminConfig = useSeasonStore((s) => s.adminConfig);
@@ -74,8 +75,8 @@ export default function AddTournamentScreen() {
       }
     }
 
-    const start = startDate.toISOString().split('T')[0];
-    const end = endDate ? endDate.toISOString().split('T')[0] : start;
+    const start = toLocalYMD(startDate);
+    const end = endDate ? toLocalYMD(endDate) : start;
 
     const tournamentData = {
       season_id: selectedSeasonId,

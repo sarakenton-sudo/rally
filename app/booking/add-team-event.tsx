@@ -14,6 +14,7 @@ import { useTeamEvents } from '@/hooks/useSupabaseData';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess } from '@/lib/haptics';
 import type { TeamEvent } from '@/types/database';
+import { toLocalYMD } from '@/lib/dates';
 
 export default function AddTeamEventScreen() {
   const params = useLocalSearchParams<{ tournamentId?: string; editId?: string }>();
@@ -77,7 +78,7 @@ export default function AddTeamEventScreen() {
     const eventData: Omit<TeamEvent, 'id' | 'created_at'> = {
       tournament_id: selectedTournamentId || null,
       name: name.trim(),
-      date: eventDate ? eventDate.toISOString().split('T')[0] : '',
+      date: eventDate ? toLocalYMD(eventDate) : '',
       time: time.trim(),
       venue_name: venueName.trim(),
       address: address.trim(),
