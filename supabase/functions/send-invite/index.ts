@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { getCaller, isOperator } from '../_shared/callerAuth.ts';
+import { renderNotification } from '../_shared/templates.ts';
 
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
 const TWILIO_ACCOUNT_SID = Deno.env.get('TWILIO_ACCOUNT_SID') ?? '';
@@ -70,6 +71,14 @@ serve(async (req: Request) => {
       return jsonResponse({ error: 'No leads found for provided IDs' }, 404);
     }
 
+    // Email wording: admin Email Templates ('early_access_invite', email_templates).
+    // SMS wording/on-off: admin Notifications ('early_access_invite_sms', notification_templates).
+    const smsTpl = await renderNotification(supabase, 'early_access_invite_sms', { signup_url: 'rally-hub.com/auth?signup=true' }, {
+      title: 'RALLY invite',
+      body: "You've been invited to RALLY! Create your account: rally-hub.com/auth?signup=true",
+      channels: ['sms'],
+    });
+
     // Try to load email template from DB
     const { data: tpl } = await supabase
       .from('email_templates')
@@ -105,9 +114,8 @@ serve(async (req: Request) => {
       }
 
       // Send SMS via Twilio
-      if (lead.phone && TWILIO_ACCOUNT_SID) {
-        const smsBody =
-          "You've been invited to RALLY! Create your account: rally-hub.com/auth?signup=true";
+      if (lead.phone && TWILIO_ACCOUNT_SID && smsTpl.sms) {
+        const smsBody = smsTpl.body;
         const smsResult = await sendTwilioSMS(lead.phone, smsBody);
         channels.push({
           channel: 'sms',
