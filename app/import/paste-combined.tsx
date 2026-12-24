@@ -10,17 +10,17 @@ import { smartExtract } from '@/lib/schedule-parser';
 import { parseSchoolSchedule, normalizeGames } from '@/lib/scheduleGames';
 import { useAuth } from '@/providers/AuthProvider';
 import { trackEvent } from '@/lib/track-event';
+import { useAiConsent } from '@/hooks/useAiConsent';
+import { callAiFunction, aiConfigured } from '@/lib/aiConsent';
 
 /** What the paste turned out to be. New types (credential, lesson_confirmation) slot in here later. */
 export type PasteType = 'schedule' | 'hotel' | 'flight' | 'travel' | 'tournament_details' | 'unknown';
 const SOFT_TIMEOUT_MS = 10_000; // show the manual picker; the parse keeps running (no hard cutoff)
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
-
 export default function PasteCombinedScreen() {
   const ic = useIconColors();
   const { user } = useAuth();
+  const ai = useAiConsent();
   // From the + sheet: ?text=…&auto=1 starts reading immediately.
   const params = useLocalSearchParams<{ text?: string; auto?: string }>();
   const [text, setText] = useState(params.text ?? '');
@@ -73,6 +73,9 @@ export default function PasteCombinedScreen() {
     }
     // Pastes from the + sheet are tracked there; typed-here pastes are tracked here.
     if (override === undefined && user) trackEvent(user.id, 'paste_submitted', { source: 'typed', char_count: trimmed.length });
+    // Ask before anything goes to Anthropic; "Not now" → local parsers below.
+    const useAi = aiConfigured && (await ai.ensure());
+    startedAt.current = Date.now();
     const slowTimer = setTimeout(() => { if (!abandoned.current) setPicker('slow'); }, SOFT_TIMEOUT_MS);
 
     setIsExtracting(true);
@@ -83,21 +86,13 @@ export default function PasteCombinedScreen() {
       // (an earlier shortcut stopped any paste with day names unless lines said "vs").
 
       // Try unified AI extraction
-      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      if (useAi) {
         try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 45000);
-          const resp = await fetch(`${SUPABASE_URL}/functions/v1/extract-all`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-              'apikey': SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ text: trimmed.replace(/[^\p{L}\p{N}\p{P}\p{Z}\n\r\t]/gu, '').slice(0, 8000) }),
-            signal: controller.signal,
-          });
-          clearTimeout(timeout);
+          const resp = await callAiFunction(
+            'extract-all',
+            { text: trimmed.replace(/[^\p{L}\p{N}\p{P}\p{Z}\n\r\t]/gu, '').slice(0, 8000) },
+            { timeoutMs: 45000 },
+          );
 
           if (resp.ok) {
             const data = await resp.json();
@@ -333,6 +328,7 @@ export default function PasteCombinedScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }
