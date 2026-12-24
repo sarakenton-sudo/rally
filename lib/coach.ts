@@ -578,12 +578,18 @@ export interface ParentLesson {
   cancelled_by?: 'coach' | 'parent' | null;
   /** A pending "move this lesson" proposal (00080/00082). */
   proposal?: { by: 'coach' | 'parent'; starts_at: string } | null;
+  /** Lesson price: the booking's snapshot once confirmed, else the session type's list price. */
+  price_cents?: number | null;
+  /** Booking payment state — 'captured' once the coach marks it paid (cash/venmo/zelle/other) or Stripe captures. */
+  payment_status?: string | null;
+  payment_method?: string | null;
+  paid_at?: string | null;
 }
 
 const PARENT_LESSON_SELECT =
-  'id, status, athlete_id, coach_id, athletes(first_name), coaches(display_name), session_types(name, kind), ' +
+  'id, status, athlete_id, coach_id, athletes(first_name), coaches(display_name), session_types(name, kind, price_cents), ' +
   'slots!inner(starts_at, ends_at, facilities(label, address)), ' +
-  'bookings(id, status, change_reason, cancelled_by, proposed_by, proposed:proposed_slot_id(starts_at))';
+  'bookings(id, status, change_reason, cancelled_by, proposed_by, proposed:proposed_slot_id(starts_at), price_cents, payment_status, payment_method, paid_at)';
 
 function toParentLesson(r: any): ParentLesson {
   const bks: any[] = r.bookings ?? [];
@@ -605,6 +611,10 @@ function toParentLesson(r: any): ParentLesson {
     booking_id: bk?.id ?? null,
     cancelled_by: bk?.cancelled_by ?? null,
     proposal: bk?.proposed?.starts_at ? { by: bk.proposed_by === 'parent' ? 'parent' : 'coach', starts_at: bk.proposed.starts_at } : null,
+    price_cents: bk?.price_cents ?? r.session_types?.price_cents ?? null,
+    payment_status: bk?.payment_status ?? null,
+    payment_method: bk?.payment_method ?? null,
+    paid_at: bk?.paid_at ?? null,
   };
 }
 
