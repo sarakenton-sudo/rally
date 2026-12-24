@@ -177,9 +177,8 @@ BEGIN
              WHERE cs.admin_config_id = v_cfg.id
                AND NOT EXISTS (SELECT 1 FROM credential_secrets x WHERE x.admin_config_id = v_new_cfg AND x.cred_id = cs.cred_id);
             WITH old_filled AS (
-                SELECT e FROM jsonb_array_elements(COALESCE(v_cfg.external_links, '[]'::jsonb)) e
-                 WHERE jsonb_typeof(v_cfg.external_links) = 'array'
-                   AND (COALESCE(e->>'url', '') <> '' OR COALESCE(e->>'username', '') <> ''
+                SELECT e FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_cfg.external_links) = 'array' THEN v_cfg.external_links ELSE '[]'::jsonb END) e
+                 WHERE (COALESCE(e->>'url', '') <> '' OR COALESCE(e->>'username', '') <> ''
                         OR COALESCE((e->>'has_password')::boolean, false))
             ), cur AS (
                 SELECT COALESCE(external_links, '[]'::jsonb) AS links FROM admin_config WHERE id = v_new_cfg
