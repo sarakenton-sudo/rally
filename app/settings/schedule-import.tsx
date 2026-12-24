@@ -35,7 +35,7 @@ export default function ScheduleImportScreen() {
           <View className="flex-row items-start">
             <Ionicons name="information-circle" size={18} color="#3B82B0" />
             <Text className="text-sm text-rally-700 ml-2 flex-1">
-              Add tournaments, hotel bookings, flight confirmations, and more. AI figures out what you paste.
+              Add tournaments, hotel bookings, flight confirmations, and more. With your OK, AI from Anthropic (Claude) figures out what you paste.
             </Text>
           </View>
         </View>
@@ -58,7 +58,7 @@ export default function ScheduleImportScreen() {
             <Ionicons name="chevron-forward" size={18} color={ic.subtle} />
           </View>
           <Text className="text-sm text-stone ml-13">
-            Paste anything — tournament emails, hotel confirmations, flight bookings, coach messages. AI extracts everything.
+            Paste anything — tournament emails, hotel confirmations, flight bookings, coach messages. With your OK, AI from Anthropic (Claude) extracts everything.
           </Text>
           <Text className="text-xs text-rally-500 ml-13 mt-2 italic">
             You'll review and approve everything before saving.
@@ -79,7 +79,7 @@ export default function ScheduleImportScreen() {
             </View>
           </View>
           <Text className="text-sm text-stone ml-13 mb-1">
-            Forward any email — schedules, hotel confirmations, flight bookings — and AI will extract the details.
+            Forward any email — schedules, hotel confirmations, flight bookings — and, with your OK, AI from Anthropic (Claude) extracts the details.
           </Text>
           {adminConfig?.rally_forward_address && (
             <View className="bg-rally-50 rounded-lg p-3 ml-13 flex-row items-center">
