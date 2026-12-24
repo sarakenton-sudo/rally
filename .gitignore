@@ -47,3 +47,7 @@ yarn-error.*
 e2e/.auth/
 e2e/report/
 test-results/
+
+# Agent worktrees and Supabase CLI cache
+.claude/
+supabase/.temp/
