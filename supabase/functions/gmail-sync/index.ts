@@ -81,138 +81,18 @@ serve(async (req: Request) => {
     });
   }
 
+  // Only the pg_cron job (service-role key) may run a sync. The public anon key
+  // ships in the app, so without this anyone could trigger syncs. The old
+  // diagnose / full_reset / wipe_emails debug modes were removed (they could
+  // dump or delete every family's data).
+  const bearer = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  if (!supabaseServiceKey || bearer !== supabaseServiceKey) {
+    return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+  }
+
   const supabase = createClient(supabaseUrl, supabaseServiceKey);
   const url = new URL(req.url);
   const forceReset = url.searchParams.get('reset') === 'true';
-  const diagnose = url.searchParams.get('diagnose') === 'true';
-
-  // Quick diagnostic mode — show DB state without syncing
-  if (diagnose) {
-    const { data: emails } = await supabase.from('forwarded_emails').select('user_id').limit(200);
-    const emailsByUser: Record<string, number> = {};
-    (emails ?? []).forEach((e: any) => { emailsByUser[e.user_id] = (emailsByUser[e.user_id] || 0) + 1; });
-
-    const { data: configs } = await supabase.from('admin_config').select('user_id, gmail_connected, gmail_email');
-    const { data: tokens } = await supabase.from('gmail_tokens').select('user_id, gmail_email, is_active, last_sync_at, sync_errors');
-    const { data: profiles } = await supabase.from('user_profiles').select('id, role, display_name');
-    const { data: authUsers } = await supabase.auth.admin.listUsers();
-    const users = (authUsers?.users ?? []).map((u: any) => ({ id: u.id, email: u.email, provider: u.app_metadata?.provider }));
-
-    // If fix param is set, reassign emails from old user to new user
-    const fixFrom = url.searchParams.get('fix_from');
-    const fixTo = url.searchParams.get('fix_to');
-    if (fixFrom && fixTo) {
-      const { data: fixed, error: fixError } = await supabase
-        .from('forwarded_emails')
-        .update({ user_id: fixTo })
-        .eq('user_id', fixFrom);
-      // Also deactivate old token
-      await supabase.from('gmail_tokens').update({ is_active: false }).eq('user_id', fixFrom);
-      return jsonResponse({ fixed: true, fix_error: fixError?.message ?? null, emails_by_user: emailsByUser, admin_configs: configs });
-    }
-
-    // Fetch a specific email by ID or search by subject
-    const emailId = url.searchParams.get('email_id');
-    const emailSearch = url.searchParams.get('email_search');
-    if (emailId) {
-      const { data: emailRow } = await supabase
-        .from('forwarded_emails')
-        .select('id, subject, from_address, classification, extracted_data, body_text')
-        .eq('id', emailId)
-        .single();
-      if (emailRow) {
-        emailRow.body_text = (emailRow.body_text ?? '').slice(0, 2000);
-      }
-      return jsonResponse({ email: emailRow });
-    }
-    if (emailSearch) {
-      const { data: results } = await supabase
-        .from('forwarded_emails')
-        .select('id, subject, classification, extracted_data')
-        .ilike('subject', `%${emailSearch}%`)
-        .limit(10);
-      return jsonResponse({ results: (results ?? []).map((r: any) => ({ id: r.id, subject: r.subject, classification: r.classification, fields: Object.keys(r.extracted_data ?? {}).length })) });
-    }
-
-    // Re-classify all unclassified emails with updated AI
-    if (url.searchParams.get('reclassify') === 'true') {
-      const { data: unclassified } = await supabase
-        .from('forwarded_emails')
-        .select('id, from_address, subject, body_text')
-        .eq('classification', 'unclassified')
-        .limit(10);
-      if (!unclassified || unclassified.length === 0) {
-        return jsonResponse({ reclassified: 0, message: 'No unclassified emails found' });
-      }
-      let reclassified = 0;
-      const details: Array<{ id: string; subject: string; new_classification: string }> = [];
-      for (const email of unclassified) {
-        // Strip HTML to plain text before sending to classifier — large HTML bodies can cause timeouts
-        let bodyForClassify = (email.body_text ?? '').slice(0, 10000);
-        if (bodyForClassify.includes('<')) {
-          bodyForClassify = bodyForClassify
-            .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-            .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-            .replace(/<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '$2 ($1)')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/&nbsp;/g, ' ')
-            .replace(/&amp;/g, '&')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 8000);
-        }
-        const result = await classifyEmail(CLAUDE_API_KEY, email.from_address, email.subject, bodyForClassify);
-        if (result.classification !== 'unclassified') {
-          await supabase.from('forwarded_emails').update({
-            classification: result.classification,
-            extracted_data: result.extractedData,
-            action_taken: result.action,
-          }).eq('id', email.id);
-          reclassified++;
-        }
-        details.push({ id: email.id, subject: email.subject, new_classification: result.classification });
-      }
-      return jsonResponse({ reclassified, total_unclassified: unclassified.length, details });
-    }
-
-    // Wipe emails only — delete all forwarded_emails so they get re-synced with updated AI
-    if (url.searchParams.get('wipe_emails') === 'true') {
-      const { error } = await supabase.from('forwarded_emails').delete().not('id', 'is', null);
-      // Reset ALL tokens: clear sync timestamp AND reactivate any deactivated tokens
-      await supabase.from('gmail_tokens').update({ last_sync_at: null, sync_errors: 0, is_active: true }).not('user_id', 'is', null);
-      return jsonResponse({ wiped_emails: true, error: error?.message ?? null });
-    }
-
-    // Full reset mode — wipe all data and auth users
-    if (url.searchParams.get('full_reset') === 'true') {
-      // Delete data tables in dependency order
-      await supabase.from('tournament_guests').delete().neq('tournament_id', '');
-      await supabase.from('forwarded_emails').delete().neq('id', '');
-      await supabase.from('hotel_bookings').delete().neq('id', '');
-      await supabase.from('flight_bookings').delete().neq('id', '');
-      await supabase.from('guests').delete().neq('id', '');
-      await supabase.from('usav_profiles').delete().neq('id', '');
-      await supabase.from('team_events').delete().neq('id', '');
-      await supabase.from('tournaments').delete().neq('id', '');
-      await supabase.from('gmail_tokens').delete().neq('user_id', '');
-      await supabase.from('seasons').delete().neq('id', '');
-      await supabase.from('admin_athletes').delete().neq('admin_id', '');
-      await supabase.from('athletes').delete().neq('id', '');
-      await supabase.from('admin_config').delete().neq('id', '');
-      await supabase.from('user_profiles').delete().neq('id', '');
-      await supabase.from('athlete_invites').delete().neq('id', '');
-
-      // Delete all auth users
-      const { data: authData } = await supabase.auth.admin.listUsers();
-      for (const u of authData?.users ?? []) {
-        await supabase.auth.admin.deleteUser(u.id);
-      }
-
-      return jsonResponse({ reset: true, deleted_users: (authData?.users ?? []).length });
-    }
-
-    return jsonResponse({ emails_by_user: emailsByUser, admin_configs: configs, gmail_tokens: tokens, user_profiles: profiles, auth_users: users });
-  }
 
   try {
     // If reset=true, clear last_sync_at and force token refresh
