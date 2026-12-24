@@ -4,8 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
-import * as AppleAuthentication from 'expo-apple-authentication';
-import * as Crypto from 'expo-crypto';
+import { getAppleCredential, storeAppleAuthorizationCode, isAppleRelayEmail } from '@/lib/apple';
 import type { Session, User } from '@supabase/supabase-js';
 import type { UserProfile, AccountType } from '@/types/database';
 import { resetStores } from '@/lib/resetStores';
@@ -20,7 +19,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, accountType?: AccountType, fanCode?: string) => Promise<{ error: string | null }>;
   signInWithGoogle: (accountType?: AccountType) => Promise<{ error: string | null }>;
-  signInWithApple: (accountType?: AccountType) => Promise<{ error: string | null }>;
+  signInWithApple: (accountType?: AccountType) => Promise<{ error: string | null; isNewRelayUser?: boolean }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
@@ -203,23 +202,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (accountType === 'coach') savePendingAccountType('coach');
     else clearPendingAccountType();
     try {
-      const rawNonce = Crypto.randomUUID();
-      const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
-      const cred = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-        nonce: hashedNonce,
-      });
-      if (!cred.identityToken) return { error: "Apple didn't return a sign-in token. Try again." };
-      const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: cred.identityToken, nonce: rawNonce });
+      const cred = await getAppleCredential();
+      if (!cred) return { error: "Apple didn't return a sign-in token. Try again." };
+      const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: cred.identityToken, nonce: cred.rawNonce });
       if (error) return { error: error.message };
-      const name = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(' ');
-      if (name && data.user) {
-        await (supabase.from('user_profiles') as any).update({ display_name: name }).eq('id', data.user.id).is('display_name', null);
+      // Keep Apple's refresh token server-side so account deletion can revoke it.
+      storeAppleAuthorizationCode(cred.authorizationCode);
+      if (cred.fullName && data.user) {
+        await (supabase.from('user_profiles') as any).update({ display_name: cred.fullName }).eq('id', data.user.id).is('display_name', null);
+        if (!data.user.user_metadata?.full_name) supabase.auth.updateUser({ data: { full_name: cred.fullName } }).catch(() => {});
       }
-      return { error: null };
+      // Brand-new account on a Hide My Email address: may be a duplicate of an existing login.
+      const isNew = !!data.user?.created_at && Date.now() - new Date(data.user.created_at).getTime() < 5 * 60 * 1000;
+      return { error: null, isNewRelayUser: isNew && isAppleRelayEmail(data.user?.email) };
     } catch (e: any) {
       if (e?.code === 'ERR_REQUEST_CANCELED') return { error: null }; // closed the sheet
       return { error: e?.message ?? 'Sign in with Apple failed' };
