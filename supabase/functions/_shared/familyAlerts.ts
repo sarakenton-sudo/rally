@@ -35,7 +35,8 @@ export function weekAheadText(items: FamilyItem[]) {
     .map(([k, n]) => plural(n, k));
   const shown = sorted.slice(0, 5).map((i) => line(i, true));
   const more = sorted.length > 5 ? ` · +${sorted.length - 5} more` : '';
-  return { title: `Your week: ${counts.join(', ')}`, body: shown.join(' · ') + more };
+  const vars = { counts: counts.join(', '), items: shown.join(' · ') + more };
+  return { title: `Your week: ${vars.counts}`, body: vars.items, vars };
 }
 
 const ZONE_SHORT: Record<string, string> = {
