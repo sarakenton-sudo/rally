@@ -254,7 +254,7 @@ export default function PasteCombinedScreen() {
             <View className="flex-row items-start">
               <Ionicons name="sparkles" size={18} color="#3B82B0" />
               <Text className="text-sm text-rally-700 ml-2 flex-1">
-                Paste anything — hotel confirmations, flight bookings, tournament emails, coach messages. AI figures out what it is and extracts the details.
+                Paste anything — hotel confirmations, flight bookings, tournament emails, coach messages. With your OK, AI from Anthropic (Claude) figures out what it is and extracts the details.
               </Text>
             </View>
           </View>
