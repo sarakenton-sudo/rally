@@ -13,6 +13,7 @@ import { useIconColors } from '@/lib/colors';
 import { notifySuccess } from '@/lib/haptics';
 import type { HotelBooking, FlightBooking, BookingPlatform, BookingStatus } from '@/types/database';
 import { trackEvent } from '@/lib/track-event';
+import { bestTournamentMatch, hotelDates, isYMD, tournamentOptions as buildTournamentOptions } from '@/lib/tournamentMatch';
 
 const AIRLINES = ['Southwest', 'Delta', 'United', 'American', 'JetBlue', 'Spirit', 'Frontier', 'Alaska', 'Other'];
 const PLATFORMS: BookingPlatform[] = ['Bonvoy', 'Booking.com', 'Travel Source', 'Expedia', 'Direct', 'THS', 'Other'];
@@ -29,6 +30,9 @@ interface ExtractedBooking {
   reservation_number?: string;
   check_in?: string;
   check_out?: string;
+  cancellation_deadline?: string;
+  address?: string;
+  location_city?: string;
   platform?: string;
   booking_name?: string;
   booked_by?: string;
@@ -59,6 +63,9 @@ export default function ReviewTravelScreen() {
   const addHotelBooking = useSeasonStore((s) => s.addHotelBooking);
   const addFlightBooking = useSeasonStore((s) => s.addFlightBooking);
   const tournaments = useSeasonStore((s) => s.tournaments);
+  const seasons = useSeasonStore((s) => s.seasons);
+  const athletes = useSeasonStore((s) => s.athletes);
+  const activeSeasonId = useSeasonStore((s) => s.activeSeasonId);
   const { user } = useAuth();
 
   // Track import attempt on mount
@@ -70,47 +77,31 @@ export default function ReviewTravelScreen() {
     }
   });
 
-  // Auto-match tournaments by date overlap (±3 days)
+  // Auto-match: travel dates overlapping the tournament (±3 days), then city,
+  // preferring the active season (lib/tournamentMatch.ts).
   const autoMatched = useMemo(() => {
     const matches: Record<number, string> = {};
     parsed.forEach((item, index) => {
-      const bookingStart = item.type === 'hotel' ? item.check_in : item.departure_date;
-      const bookingEnd = item.type === 'hotel' ? item.check_out : item.return_date;
-      if (!bookingStart) return;
-
-      const bStart = new Date(bookingStart + 'T12:00:00').getTime();
-      const bEnd = bookingEnd ? new Date(bookingEnd + 'T12:00:00').getTime() : bStart;
-      if (isNaN(bStart)) return;
-
-      const DAY = 86400000;
-      let bestMatch: { id: string; gap: number } | null = null;
-      for (const t of tournaments) {
-        const tStart = new Date(t.start_date + 'T12:00:00').getTime();
-        const tEnd = new Date(t.end_date + 'T12:00:00').getTime();
-        if (isNaN(tStart)) continue;
-        // Check if booking dates overlap or are within 3 days of tournament dates
-        const effectiveEnd = isNaN(bEnd) ? bStart : bEnd;
-        if (bStart <= tEnd + 3 * DAY && effectiveEnd >= tStart - 3 * DAY) {
-          // Calculate how close the dates are (0 = perfect overlap)
-          const gap = Math.abs(bStart - tStart) + Math.abs(effectiveEnd - (isNaN(tEnd) ? tStart : tEnd));
-          if (!bestMatch || gap < bestMatch.gap) {
-            bestMatch = { id: t.id, gap };
-          }
-        }
-      }
-      if (bestMatch) {
-        matches[index] = bestMatch.id;
-      }
+      const start = item.type === 'hotel' ? item.check_in : item.departure_date;
+      if (!start) return;
+      const m = bestTournamentMatch(tournaments, {
+        start,
+        end: item.type === 'hotel' ? item.check_out : item.return_date,
+        places: [item.address, item.location_city, item.type === 'flight' ? item.arrival_airport : null],
+      }, { activeSeasonId });
+      if (m) matches[index] = m.tournament.id;
     });
     return matches;
-  }, [parsed, tournaments]);
+  }, [parsed, tournaments, activeSeasonId]);
 
   const [selectedTournamentIds, setSelectedTournamentIds] = useState<Record<number, string>>(autoMatched);
 
-  const tournamentOptions = useMemo(
-    () => tournaments.map((t) => t.name),
-    [tournaments]
+  // Name + dates (+ athlete), picked by id: names repeat across seasons.
+  const tournamentChoices = useMemo(
+    () => buildTournamentOptions(tournaments, { seasons, athletes }),
+    [tournaments, seasons, athletes]
   );
+  const tournamentOptions = useMemo(() => tournamentChoices.map((o) => o.label), [tournamentChoices]);
 
   const updateItem = (index: number, field: string, value: any) => {
     setItems((prev) => {
@@ -129,10 +120,10 @@ export default function ReviewTravelScreen() {
     });
   };
 
-  const handleTournamentChange = (index: number, name: string) => {
-    const t = tournaments.find((tour) => tour.name === name);
-    if (t) {
-      setSelectedTournamentIds((prev) => ({ ...prev, [index]: t.id }));
+  const handleTournamentChange = (index: number, label: string) => {
+    const o = tournamentChoices.find((c) => c.label === label);
+    if (o) {
+      setSelectedTournamentIds((prev) => ({ ...prev, [index]: o.id }));
     }
   };
 
@@ -156,6 +147,15 @@ export default function ReviewTravelScreen() {
         showError(`Please select a tournament for ${items[i].type === 'hotel' ? items[i].hotel_name || 'hotel' : items[i].airline || 'flight'}.`);
         return;
       }
+      const it = items[i];
+      if (it.type === 'hotel' && !hotelDates(it.check_in, it.check_out)) {
+        showError(`Please enter a check-in date (YYYY-MM-DD) for ${it.hotel_name || 'the hotel'}.`);
+        return;
+      }
+      if (it.type === 'flight' && !isYMD(it.departure_date)) {
+        showError(`Please enter a departure date (YYYY-MM-DD) for ${it.airline || 'the flight'}.`);
+        return;
+      }
     }
 
     setIsSaving(true);
@@ -169,6 +169,8 @@ export default function ReviewTravelScreen() {
         const tournamentId = selectedTournamentIds[i];
 
         if (item.type === 'hotel') {
+          // Validated above; a missing check-out is check-in + 1 night.
+          const dates = hotelDates(item.check_in, item.check_out)!;
           const hotelData = {
             created_by_user_id: userId,
             tournament_id: tournamentId,
@@ -178,13 +180,13 @@ export default function ReviewTravelScreen() {
             booking_name: item.booking_name || '',
             booked_by: item.booked_by || '',
             reservation_number: item.reservation_number || '',
-            check_in: item.check_in || '',
-            check_out: item.check_out || '',
-            cancellation_deadline: null,
+            check_in: dates.check_in,
+            check_out: dates.check_out,
+            cancellation_deadline: isYMD(item.cancellation_deadline) ? item.cancellation_deadline : null,
             cost: item.cost ?? null,
             is_backup: false,
             status: 'confirmed' as BookingStatus,
-            address: '',
+            address: item.address || '',
           };
 
           if (isSupabaseConfigured && user) {
@@ -287,7 +289,8 @@ export default function ReviewTravelScreen() {
         )}
 
         {items.map((item, index) => {
-          const selectedName = tournaments.find((t) => t.id === selectedTournamentIds[index])?.name ?? '';
+          const selectedName = tournamentChoices.find((o) => o.id === selectedTournamentIds[index])?.label ?? '';
+          const checkOutMissing = item.type === 'hotel' && !!hotelDates(item.check_in, item.check_out)?.checkOutAssumed;
           return (
             <View
               key={index}
@@ -345,6 +348,16 @@ export default function ReviewTravelScreen() {
                         <FormField label="Check-out" value={item.check_out || ''} onChangeText={(v) => updateItem(index, 'check_out', v)} placeholder="YYYY-MM-DD" />
                       </View>
                     </View>
+                    {checkOutMissing && (
+                      <View className="bg-amber-50 rounded-xl p-3 mb-4 -mt-2 flex-row items-start">
+                        <Ionicons name="alert-circle-outline" size={16} color="#b45309" />
+                        <Text className="text-xs text-amber-700 ml-2 flex-1">
+                          No check-out found. It will save as one night ({hotelDates(item.check_in, item.check_out)!.check_out}) unless you enter it.
+                        </Text>
+                      </View>
+                    )}
+                    <FormField label="Address" value={item.address || ''} onChangeText={(v) => updateItem(index, 'address', v)} placeholder="Hotel address" />
+                    <FormField label="Cancel By" value={item.cancellation_deadline || ''} onChangeText={(v) => updateItem(index, 'cancellation_deadline', v)} placeholder="YYYY-MM-DD" />
                     {item.notes ? (
                       <FormField label="Notes" value={item.notes || ''} onChangeText={(v) => updateItem(index, 'notes', v)} placeholder="Cancellation, deposit, etc." />
                     ) : null}
