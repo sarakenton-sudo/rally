@@ -119,10 +119,10 @@ export default function FanEvent() {
                   {v.address ? <Text className="text-sm text-stone dark:text-parchment mt-0.5">{v.address}</Text> : null}
                   {hasStreetAddress(v.address) ? <Button icon="navigate" label="Directions" color={TOURNAMENT_COLOR} onPress={() => openDirections(v.address)} /> : null}
                 </View>
-              )) : <Text className="text-sm text-stone">{t.location_city || 'Location coming soon'}</Text>
+              )) : <Text className="text-sm text-stone">{t.location_city || 'Location TBA'}</Text>
             ) : (
               <>
-                <Text className="text-base font-bold text-bark dark:text-cream">{g!.venue_name || 'Location coming soon'}</Text>
+                <Text className="text-base font-bold text-bark dark:text-cream">{g!.venue_name || 'Location TBA'}</Text>
                 {g!.address ? <Text className="text-sm text-stone dark:text-parchment mt-0.5">{g!.address}</Text> : null}
                 {hasStreetAddress(g!.address) ? <Button icon="navigate" label="Directions" color={GAME_COLOR} onPress={() => openDirections(g!.address)} /> : null}
               </>

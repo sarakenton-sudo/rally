@@ -4,7 +4,7 @@
 // application fee. Off-session with the parent's saved payment method.
 // Card → captured now; ACH → 'processing' until the webhook reports success.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { stripe, supabaseAdmin, json, computeCharge, getPlatformFeeBps, type PmType } from '../_shared/stripe.ts';
+import { stripe, supabaseAdmin, json, computeCharge, getPlatformFeeBps, paymentsEnabled, paymentsDisabledResponse, type PmType } from '../_shared/stripe.ts';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET') ?? '';
 const SENDGRID_API_KEY = Deno.env.get('SENDGRID_API_KEY') ?? '';
@@ -32,6 +32,8 @@ const retryLater = () => new Date(Date.now() + RETRY_HOURS * 3_600_000).toISOStr
 
 serve(async (req: Request) => {
   if (!CRON_SECRET || req.headers.get('x-cron-secret') !== CRON_SECRET) return json({ error: 'forbidden' }, 403);
+  // Payments off (1.0): charge nothing, email/push nobody about cards.
+  if (!(await paymentsEnabled())) return paymentsDisabledResponse();
 
   const feeBps = await getPlatformFeeBps();
   const { data: due, error } = await supabaseAdmin

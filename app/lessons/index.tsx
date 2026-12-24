@@ -214,7 +214,7 @@ export default function LessonsEntryScreen() {
             </View>
             <Text className="text-xl font-bold text-bark dark:text-cream text-center">Book lessons with your coach</Text>
             <Text className="text-sm text-stone dark:text-parchment text-center mt-1">
-              Lessons land on the same calendar as tournaments, and you pay right here.
+              Requests, confirmations and changes land on the same calendar as tournaments.
             </Text>
           </View>
           <Pressable onPress={inviteCoach} className="bg-rally-600 rounded-xl py-3.5 items-center mb-5 active:opacity-80" accessibilityLabel="Invite your coach">

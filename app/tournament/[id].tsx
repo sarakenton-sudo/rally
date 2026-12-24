@@ -15,7 +15,6 @@ import { useTeamEvents, deleteTournament as deleteTournamentDB, updateTournament
 import { useAuth } from '@/providers/AuthProvider';
 
 import GlobalAddFAB from '@/components/GlobalAddFAB';
-import { MOCK_TEAM_EVENTS } from '@/lib/mock-data';
 import { formatDateRange, countdownText, daysUntil } from '@/lib/dates';
 import { useIconColors } from '@/lib/colors';
 import { tapLight } from '@/lib/haptics';
@@ -136,11 +135,7 @@ export default function TournamentDetailScreen() {
   }, [flights]);
   const tickets = useMemo(() => tournamentTickets.filter((t) => t.tournament_id === id), [tournamentTickets, id]);
 
-  // Team events: try Supabase hook, fallback to mock
-  const { events: supabaseEvents } = useTeamEvents(id);
-  const teamEvents = supabaseEvents.length > 0
-    ? supabaseEvents
-    : MOCK_TEAM_EVENTS.filter((e) => e.tournament_id === id);
+  const { events: teamEvents } = useTeamEvents(id);
 
   const teamCode = activeSeason?.team_code;
   const ic = useIconColors();

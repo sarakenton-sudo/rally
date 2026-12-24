@@ -80,7 +80,7 @@ export default function BookScreen() {
     notifySuccess();
   };
   // Payment (only when the coach takes payments in RallyHUB)
-  const [coachPay, setCoachPay] = useState<{ enabled: boolean; feeHandling: string; timing: string; hoursBefore: number } | null>(null);
+  const [coachPay, setCoachPay] = useState<{ enabled: boolean; name: string; feeHandling: string; timing: string; hoursBefore: number } | null>(null);
   const [pm, setPm] = useState<SavedPaymentMethod | null>(null);
   const [pmBusy, setPmBusy] = useState(false);
   const [feeBps, setFeeBps] = useState(1000);
@@ -105,12 +105,14 @@ export default function BookScreen() {
     if (coachId && isSupabaseConfigured) {
       fetchCoachById(coachId).then(({ data }) => {
         const c = data as any;
-        setCoachPay(c ? { enabled: PAYMENTS_ENABLED && !!c.stripe_charges_enabled, feeHandling: c.fee_handling, timing: c.payment_timing ?? 'on_accept', hoursBefore: c.payment_hours_before ?? 24 } : null);
+        setCoachPay(c ? { enabled: PAYMENTS_ENABLED && !!c.stripe_charges_enabled, name: c.display_name || 'the coach', feeHandling: c.fee_handling, timing: c.payment_timing ?? 'on_accept', hoursBefore: c.payment_hours_before ?? 24 } : null);
       });
-      getPlatformFeeBps().then(setFeeBps);
-      // Back from Stripe Checkout on web → save the new method; otherwise load the saved one.
-      if (pm_setup === 'success' && session_id) confirmPaymentMethod(session_id).then(({ data }) => setPm(data));
-      else getPaymentMethod().then(({ data }) => setPm(data?.payment_method ?? null));
+      if (PAYMENTS_ENABLED) {
+        getPlatformFeeBps().then(setFeeBps);
+        // Back from Stripe Checkout on web → save the new method; otherwise load the saved one.
+        if (pm_setup === 'success' && session_id) confirmPaymentMethod(session_id).then(({ data }) => setPm(data));
+        else getPaymentMethod().then(({ data }) => setPm(data?.payment_method ?? null));
+      }
     }
   }, [coachId]);
 
@@ -336,7 +338,9 @@ export default function BookScreen() {
                     </>
                   );
                 })() : (
-                  <Text className="text-xs text-stone dark:text-parchment">This coach isn't taking payments in RallyHUB yet — pay them directly for now.</Text>
+                  <Text className="text-xs text-stone dark:text-parchment">
+                    {selectedType.price_cents ? `${fmtMoney(selectedType.price_cents)} · ` : ''}You'll pay {coachPay.name} directly (cash, Venmo or Zelle). RallyHUB doesn't take payment.
+                  </Text>
                 )}
               </View>
             ) : null}
@@ -411,7 +415,7 @@ export default function BookScreen() {
             <View className="bg-cream dark:bg-bark-light rounded-lg px-3 py-2 mb-6 flex-row items-start">
               <Ionicons name="information-circle" size={15} color={ic.muted} style={{ marginTop: 1 }} />
               <Text className="text-xs text-stone dark:text-parchment ml-1.5 flex-1">
-                You're sending a request — the coach reviews it before it's confirmed. Payment will be added in a later step.
+                You're sending a request — the coach reviews it before it's confirmed.{coachPay?.enabled ? " You won't be charged until then." : ''}
               </Text>
             </View>
             <View className="h-8" />

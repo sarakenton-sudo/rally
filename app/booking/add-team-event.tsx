@@ -13,7 +13,6 @@ import { insertTeamEvent, updateTeamEvent, deleteTeamEvent } from '@/hooks/useSu
 import { useTeamEvents } from '@/hooks/useSupabaseData';
 import { useIconColors } from '@/lib/colors';
 import { notifySuccess } from '@/lib/haptics';
-import { MOCK_TEAM_EVENTS } from '@/lib/mock-data';
 import type { TeamEvent } from '@/types/database';
 
 export default function AddTeamEventScreen() {
@@ -21,8 +20,7 @@ export default function AddTeamEventScreen() {
   const editId = params.editId;
 
   // Find existing event for editing
-  const { events: supabaseEvents } = useTeamEvents(params.tournamentId);
-  const allEvents = supabaseEvents.length > 0 ? supabaseEvents : MOCK_TEAM_EVENTS;
+  const { events: allEvents } = useTeamEvents(params.tournamentId);
   const existing = editId ? allEvents.find((e) => e.id === editId) : null;
   const isEditing = !!existing;
 

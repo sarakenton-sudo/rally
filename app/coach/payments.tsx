@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, Pressable, TextInput, ActivityIndicator, Alert, Platform, Share, AppState } from 'react-native';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/providers/AuthProvider';
 import { useCoachStore } from '@/stores/useCoachStore';
@@ -12,6 +12,7 @@ import {
   type ConnectStatus, type PayoutsInfo, type PaymentTiming, type FeeHandling, type EarningsRow,
 } from '@/lib/payments';
 import { useIconColors } from '@/lib/colors';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import { notifySuccess, notifyError, tapLight } from '@/lib/haptics';
 
 type Range = 'week' | 'month' | 'year';
@@ -36,7 +37,14 @@ function preview(priceCents: number, fee: FeeHandling, bps: number) {
   return { parentPays: priceCents, youGet: priceCents - platform - (Math.round(priceCents * 0.029) + 30) };
 }
 
-export default function CoachPaymentsScreen() {
+// Deep links (rally://…/payments) still resolve while payments are off: send
+// them home instead of showing a card/Stripe screen.
+export default function CoachPaymentsScreenGate() {
+  if (!PAYMENTS_ENABLED) return <Redirect href="/today" />;
+  return <CoachPaymentsScreen />;
+}
+
+function CoachPaymentsScreen() {
   const ic = useIconColors();
   const { user } = useAuth();
   const coachProfile = useCoachStore((s) => s.coachProfile);
