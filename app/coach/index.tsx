@@ -242,7 +242,10 @@ export default function CoachDashboardScreen() {
             </View>
           )}
 
-          {coachProfile.visibility === 'public' && !coachProfile.identity_verified && (
+          {/* identity_verified is set only by Stripe Connect KYC, and nothing in the app
+              sets SafeSport, so with payments off this could never clear (and
+              get_public_coach doesn't gate on it — the listing is already live). */}
+          {PAYMENTS_ENABLED && coachProfile.visibility === 'public' && !coachProfile.identity_verified && (
             <View className="bg-amber-50 dark:bg-amber-900/20 rounded-xl px-4 py-3 mb-4 flex-row items-start">
               <Ionicons name="alert-circle" size={18} color="#B8924A" style={{ marginTop: 1 }} />
               <Text className="text-xs text-amber-700 dark:text-amber-300 ml-2 flex-1">
