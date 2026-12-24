@@ -6,6 +6,10 @@ const GOOGLE_CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '';
 const GOOGLE_REDIRECT_URI = Deno.env.get('GOOGLE_REDIRECT_URI') ?? '';
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
 const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+// HMAC key for the OAuth `state` param. Unset = the callback refuses every
+// request (fail closed), so a forged state can never bind tokens to a user.
+const GMAIL_STATE_SECRET = Deno.env.get('GMAIL_STATE_SECRET') ?? '';
+const STATE_TTL_MS = 15 * 60_000;
 
 serve(async (req: Request) => {
   // CORS preflight
@@ -39,10 +43,12 @@ serve(async (req: Request) => {
         return redirectToApp('rally://auth/gmail-callback?success=false&error=missing_params', state);
       }
 
-      // State format: "userId" or "userId|web" (web platform indicator)
-      const stateParts = state.split('|');
-      const userId = stateParts[0];
-      const isWeb = stateParts[1] === 'web';
+      // State format: "userId|platform|expiresMs|hmac", minted by POST {action:'state'}
+      // for the signed-in user. A raw user id (the old format) is rejected.
+      const userId = await verifyState(state);
+      if (!userId) {
+        return redirectToApp('rally://auth/gmail-callback?success=false&error=invalid_state', state);
+      }
 
       // Debug: log what we're sending (redacted)
       console.log('Token exchange starting...', {
@@ -132,7 +138,7 @@ serve(async (req: Request) => {
     if (req.method === 'POST') {
       const body = await req.json();
 
-      if (body.action !== 'disconnect') {
+      if (body.action !== 'disconnect' && body.action !== 'state') {
         return jsonResponse({ error: 'Unknown action' }, 400);
       }
 
@@ -143,6 +149,13 @@ serve(async (req: Request) => {
 
       if (authError || !user) {
         return jsonResponse({ error: 'Unauthorized' }, 401);
+      }
+
+      // Mint a signed, short-lived OAuth state for the signed-in user.
+      if (body.action === 'state') {
+        if (!GMAIL_STATE_SECRET) return jsonResponse({ error: 'Gmail connect is not configured' }, 503);
+        const platform = body.platform === 'web' ? 'web' : 'app';
+        return jsonResponse({ state: await signState(user.id, platform) });
       }
 
       // Get the stored token to revoke at Google
@@ -182,6 +195,36 @@ serve(async (req: Request) => {
     return jsonResponse({ error: 'Internal server error' }, 500);
   }
 });
+
+// ── Signed OAuth state ────────────────────────────────────
+
+async function hmac(message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(GMAIL_STATE_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function signState(userId: string, platform: 'web' | 'app'): Promise<string> {
+  const payload = `${userId}|${platform}|${Date.now() + STATE_TTL_MS}`;
+  return `${payload}|${await hmac(payload)}`;
+}
+
+/** The user id from a valid, unexpired state; null otherwise (or when no secret is set). */
+async function verifyState(state: string): Promise<string | null> {
+  if (!GMAIL_STATE_SECRET) return null;
+  const parts = state.split('|');
+  if (parts.length !== 4) return null;
+  const [userId, platform, exp, sig] = parts;
+  if (!/^[0-9a-f-]{36}$/i.test(userId) || (platform !== 'web' && platform !== 'app')) return null;
+  if (!(Number(exp) > Date.now())) return null;
+  const expected = await hmac(`${userId}|${platform}|${exp}`);
+  if (expected.length !== sig.length) return null;
+  let diff = 0;
+  for (let i = 0; i < sig.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0 ? userId : null;
+}
 
 function redirectToApp(path: string, state?: string | null): Response {
   const isWeb = state?.includes('|web');
