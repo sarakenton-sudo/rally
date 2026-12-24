@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { supabase } from '@/lib/supabase';
 
@@ -13,14 +13,23 @@ const TTL = 2 * 60 * 1000;          // keep a revealed password in memory for 2 
 let unlockedAt = 0;                 // one Face ID check covers a short burst of copies
 const UNLOCK_WINDOW = 60 * 1000;
 
-/** Face ID / passcode on iPhone; nothing extra on the website. Returns false if cancelled. */
+export const NO_PASSCODE_MESSAGE = 'Set a passcode on this iPhone to view saved passwords.';
+
+/**
+ * Face ID / passcode on iPhone (and Android); nothing extra on the website.
+ * Returns false if cancelled. A phone with no passcode at all can't show
+ * saved passwords: anyone holding it could otherwise copy them.
+ */
 export async function confirmIdentity(reason = 'Show your saved password'): Promise<boolean> {
   if (Platform.OS === 'web') return true;
   if (Date.now() - unlockedAt < UNLOCK_WINDOW) return true;
   try {
-    const hasHw = await LocalAuthentication.hasHardwareAsync();
-    const enrolled = hasHw && (await LocalAuthentication.isEnrolledAsync());
-    if (!enrolled) return true; // no Face ID/passcode set up on this phone
+    const level = await LocalAuthentication.getEnrolledLevelAsync();
+    if (level === LocalAuthentication.SecurityLevel.NONE) {
+      Alert.alert('Passcode needed', Platform.OS === 'ios' ? NO_PASSCODE_MESSAGE : 'Set a screen lock on this phone to view saved passwords.');
+      return false;
+    }
+    // Face ID when set up, otherwise the device passcode.
     const r = await LocalAuthentication.authenticateAsync({ promptMessage: reason, fallbackLabel: 'Use passcode' });
     if (r.success) unlockedAt = Date.now();
     return r.success;

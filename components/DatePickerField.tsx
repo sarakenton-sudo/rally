@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { View, Text, Pressable, Platform, Modal } from 'react-native';
+import { View, Text, Pressable, Platform, Modal, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColorScheme } from './useColorScheme';
+import { toLocalYMD } from '@/lib/dates';
 
 // Only import native date picker on non-web platforms
 let DateTimePicker: any = null;
@@ -24,7 +25,7 @@ function formatDisplay(date: Date | null): string {
 
 function toISODate(date: Date | null): string {
   if (!date || isNaN(date.getTime())) return '';
-  return date.toISOString().split('T')[0];
+  return toLocalYMD(date);
 }
 
 export default function DatePickerField({ label, value, onChange, error, highlightDanger }: DatePickerFieldProps) {
@@ -113,8 +114,11 @@ export default function DatePickerField({ label, value, onChange, error, highlig
           side-by-side fields (check-in/out) overlapped each other. */}
       {DateTimePicker && Platform.OS === 'ios' && (
         <Modal visible={show} transparent animationType="fade" onRequestClose={() => setShow(false)}>
-          <Pressable onPress={() => setShow(false)} style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' }}>
-            <Pressable onPress={() => {}} className="bg-warm-white dark:bg-bark-light rounded-t-3xl px-5 pt-4 pb-10" style={{ maxWidth: 560, width: '100%', alignSelf: 'center' }}>
+          {/* The backdrop is a sibling behind the sheet, not its parent: a Pressable
+              wrapping the calendar took the touches meant for its month/year wheel. */}
+          <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+            <Pressable onPress={() => setShow(false)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(15,23,42,0.45)' }]} accessibilityLabel="Close" />
+            <View className="bg-warm-white dark:bg-bark-light rounded-t-3xl px-5 pt-4 pb-10" style={{ maxWidth: 560, width: '100%', alignSelf: 'center' }}>
               <View className="flex-row items-center justify-between mb-2">
                 <Pressable onPress={() => setShow(false)} className="py-2 pr-4">
                   <Text className="text-base font-semibold text-stone">Cancel</Text>
@@ -131,8 +135,8 @@ export default function DatePickerField({ label, value, onChange, error, highlig
                 themeVariant={scheme === 'dark' ? 'dark' : 'light'}
                 onChange={(_e: any, d?: Date) => { if (d) setDraft(d); }}
               />
-            </Pressable>
-          </Pressable>
+            </View>
+          </View>
         </Modal>
       )}
     </View>

@@ -14,6 +14,7 @@ import { callAiFunction } from '@/lib/aiConsent';
 import { useIconColors } from '@/lib/colors';
 import type { Tournament } from '@/types/database';
 import { trackEvent } from '@/lib/track-event';
+import { bestTournamentMatch, inputFromExtracted, tournamentOptions, hotelDates } from '@/lib/tournamentMatch';
 
 const CLASS_CONFIG: Record<string, { icon: keyof typeof Ionicons.glyphMap; color: string; label: string }> = {
   stay_and_play: { icon: 'bed', color: '#7c3aed', label: 'Hotel / Stay & Play' },
@@ -147,80 +148,7 @@ function isUrl(value: string): boolean {
   return typeof value === 'string' && (value.startsWith('http://') || value.startsWith('https://'));
 }
 
-// Score how well extracted data matches a tournament (0-100)
-function matchScore(tournament: Tournament, extracted: Record<string, unknown>, emailSubject: string, emailBody: string): number {
-  let score = 0;
-  const tName = tournament.name.toLowerCase();
-  const eName = String(extracted.tournament_name ?? '').toLowerCase();
-  const fullText = `${emailSubject} ${emailBody}`.toLowerCase();
-
-  // Name matching — fuzzy
-  if (eName) {
-    // Exact substring match
-    if (tName.includes(eName) || eName.includes(tName)) {
-      score += 50;
-    } else {
-      // Word overlap
-      const tWords = tName.split(/\s+/).filter((w) => w.length > 2);
-      const eWords = eName.split(/\s+/).filter((w) => w.length > 2);
-      const overlap = tWords.filter((w) => eWords.some((ew) => ew.includes(w) || w.includes(ew)));
-      if (overlap.length > 0) {
-        score += Math.min(40, overlap.length * 15);
-      }
-    }
-  }
-
-  // Check if tournament name appears anywhere in email
-  if (!eName) {
-    const tWords = tName.split(/\s+/).filter((w) => w.length > 3);
-    const bodyMatches = tWords.filter((w) => fullText.includes(w));
-    if (bodyMatches.length >= 2) {
-      score += Math.min(35, bodyMatches.length * 12);
-    }
-  }
-
-  // Date matching — tournament dates or travel dates
-  const eStart = String(extracted.start_date ?? '');
-  const eEnd = String(extracted.end_date ?? '');
-  if (eStart && tournament.start_date === eStart) score += 25;
-  else if (eStart && tournament.start_date?.slice(0, 7) === eStart.slice(0, 7)) score += 10;
-  if (eEnd && tournament.end_date === eEnd) score += 10;
-
-  // Match flights/hotels by travel date proximity to tournament
-  const travelDate = String(extracted.departure_date ?? extracted.check_in_date ?? (extracted.outbound as any)?.departure_date ?? '');
-  if (travelDate && tournament.start_date) {
-    const diffMs = Math.abs(new Date(travelDate).getTime() - new Date(tournament.start_date).getTime());
-    const diffDays = diffMs / (24 * 60 * 60 * 1000);
-    if (diffDays <= 1) score += 40;
-    else if (diffDays <= 3) score += 25;
-    else if (diffDays <= 5) score += 10;
-  }
-
-  // City matching
-  const eCity = String(extracted.location_city ?? '').toLowerCase();
-  const tCity = (tournament.location_city ?? '').toLowerCase();
-  if (eCity && tCity && (tCity.includes(eCity) || eCity.includes(tCity))) score += 15;
-
-  // Reject matches where extracted dates are in the past (can't plan for past events)
-  const anyExtractedDate = travelDate || eStart;
-  if (anyExtractedDate) {
-    const extractedMs = new Date(anyExtractedDate).getTime();
-    const now = Date.now();
-    // If the email's dates are more than 30 days in the past, kill the match entirely
-    if (extractedMs < now - 30 * 24 * 60 * 60 * 1000) return 0;
-  }
-
-  // Penalize when extracted dates don't match tournament timeframe
-  if (anyExtractedDate && tournament.start_date) {
-    const extractedMs = new Date(anyExtractedDate).getTime();
-    const tournamentMs = new Date(tournament.start_date).getTime();
-    const diffDays = Math.abs(extractedMs - tournamentMs) / (24 * 60 * 60 * 1000);
-    if (diffDays > 14) score -= 30;
-    else if (diffDays > 7) score -= 15;
-  }
-
-  return Math.max(0, Math.min(100, score));
-}
+// Tournament matching lives in lib/tournamentMatch.ts (tested).
 
 interface SuggestedUpdate {
   field: string;
@@ -332,13 +260,16 @@ export default function EmailDetailScreen() {
   const storeEmail = useSeasonStore((s) => s.forwardedEmails.find((e) => e.id === id));
   const addForwardedEmail = useSeasonStore((s) => s.addForwardedEmail);
   const tournaments = useSeasonStore((s) => s.tournaments);
+  const seasons = useSeasonStore((s) => s.seasons);
+  const athletes = useSeasonStore((s) => s.athletes);
+  const activeSeasonId = useSeasonStore((s) => s.activeSeasonId);
   const updateTournamentStore = useSeasonStore((s) => s.updateTournament);
   const updateForwardedEmail = useSeasonStore((s) => s.updateForwardedEmail);
   const { user } = useAuth();
   const ai = useAiConsent(); // asks before re-reading an email with Anthropic
   const [showFullBody, setShowFullBody] = useState(false);
   const [appliedUpdates, setAppliedUpdates] = useState<Set<string>>(new Set());
-  const [overrideMatch, setOverrideMatch] = useState<string>('');
+  const [overrideMatch, setOverrideMatch] = useState<string>(''); // tournament id
   const [fetchedEmail, setFetchedEmail] = useState<any>(null);
   const [isFetching, setIsFetching] = useState(false);
 
@@ -364,44 +295,29 @@ export default function EmailDetailScreen() {
 
   const email = storeEmail ?? fetchedEmail;
 
-  if (!email) {
-    return (
-      <SafeAreaView className="flex-1 bg-warm-white dark:bg-bark items-center justify-center">
-        {isFetching ? (
-          <Text className="text-lg text-stone">Loading email...</Text>
-        ) : (
-          <>
-            <Text className="text-lg text-stone">Email not found</Text>
-            <Pressable onPress={() => router.back()} className="mt-4">
-              <Text className="text-rally-600 font-semibold">Go back</Text>
-            </Pressable>
-          </>
-        )}
-      </SafeAreaView>
-    );
-  }
-
-  const cls = CLASS_CONFIG[email.classification] ?? CLASS_CONFIG.other;
-  const receivedDate = new Date(email.received_at);
-  const extractedData = (email as any).extracted_data as Record<string, unknown> | null;
+  // email can still be loading here: every hook must run before the
+  // "not found" return below (Rules of Hooks).
+  const cls = CLASS_CONFIG[email?.classification] ?? CLASS_CONFIG.other;
+  const receivedDate = new Date(email?.received_at);
+  const extractedData = ((email as any)?.extracted_data ?? null) as Record<string, unknown> | null;
   const hasExtractedData = extractedData && Object.keys(extractedData).length > 0;
 
   // AI tournament matching
   const tournamentMatch = useMemo(() => {
-    if (!hasExtractedData || !tournaments.length) return null;
+    if (!email || !hasExtractedData || !tournaments.length) return null;
+    const input = inputFromExtracted(extractedData!, email.subject ?? '', email.body_text ?? '');
+    return bestTournamentMatch(tournaments, input, { activeSeasonId });
+  }, [email, extractedData, tournaments, activeSeasonId]);
 
-    const scored = tournaments
-      .map((t) => ({ tournament: t, score: matchScore(t, extractedData!, email.subject, email.body_text) }))
-      .filter((s) => s.score >= 20)
-      .sort((a, b) => b.score - a.score);
-
-    if (scored.length === 0) return null;
-    return scored[0];
-  }, [email, extractedData, tournaments]);
+  // Picker rows: name + dates (+ athlete), chosen by id — names repeat across seasons
+  const matchOptions = useMemo(
+    () => tournamentOptions(tournaments, { seasons, athletes }),
+    [tournaments, seasons, athletes]
+  );
 
   // Allow user override
   const activeMatch = overrideMatch
-    ? tournaments.find((t) => t.name === overrideMatch)
+    ? tournaments.find((t) => t.id === overrideMatch)
     : tournamentMatch?.tournament;
 
   const suggestedUpdates = useMemo(() => {
@@ -639,6 +555,9 @@ export default function EmailDetailScreen() {
         if (Platform.OS === 'web') window.alert(msg);
         else Alert.alert('Updated', msg);
       } else {
+        // check_in/check_out are required: a missing check-out becomes one night.
+        const dates = hotelDates(cleanData.check_in as string, cleanData.check_out as string);
+        if (!dates) throw new Error('No check-in date found in this email. Use Add Hotel to enter the dates.');
         const { error } = await insertHotelBooking({
           ...cleanData,
           created_by_user_id: user.id,
@@ -648,8 +567,8 @@ export default function EmailDetailScreen() {
           booking_name: cleanData.booking_name as string ?? '',
           booked_by: cleanData.booked_by as string ?? '',
           reservation_number: confNum,
-          check_in: (cleanData.check_in as string) || null,
-          check_out: (cleanData.check_out as string) || null,
+          check_in: dates.check_in,
+          check_out: dates.check_out,
           cancellation_deadline: (cleanData.cancellation_deadline as string) || null,
           cost: (cleanData.cost as number) ?? null,
           is_backup: false,
@@ -661,8 +580,9 @@ export default function EmailDetailScreen() {
         refresh();
         await markEmailImported('booking_alert_sent');
         if (user?.id) trackEvent(user.id, 'import_completed', { type: 'email_hotel', email_id: email.id, tournament_id: activeMatch.id });
-        if (Platform.OS === 'web') window.alert('Hotel booking saved!');
-        else Alert.alert('Saved', 'Hotel booking created and linked to tournament.');
+        const note = dates.checkOutAssumed ? ` No check-out was in the email, so it's set to ${dates.check_out} — check it on the Travel tab.` : '';
+        if (Platform.OS === 'web') window.alert(`Hotel booking saved!${note}`);
+        else Alert.alert('Saved', `Hotel booking created and linked to tournament.${note}`);
       }
     } catch (err: any) {
       if (Platform.OS === 'web') window.alert(`Save failed: ${err.message}`);
@@ -805,6 +725,7 @@ export default function EmailDetailScreen() {
       if (extractedData.confirmation_number) params.confirmationNumber = String(extractedData.confirmation_number);
       if (extractedData.total_cost) params.cost = String(extractedData.total_cost);
       if (extractedData.cancellation_deadline) params.cancellationDeadline = String(extractedData.cancellation_deadline);
+      if (extractedData.address) params.address = String(extractedData.address);
     }
     router.push({ pathname: '/booking/add-hotel', params });
   };
@@ -886,6 +807,23 @@ export default function EmailDetailScreen() {
     }
     return <Text className="text-sm text-bark dark:text-cream">{str}</Text>;
   };
+
+  if (!email) {
+    return (
+      <SafeAreaView className="flex-1 bg-warm-white dark:bg-bark items-center justify-center">
+        {isFetching ? (
+          <Text className="text-lg text-stone">Loading email...</Text>
+        ) : (
+          <>
+            <Text className="text-lg text-stone">Email not found</Text>
+            <Pressable onPress={() => router.back()} className="mt-4">
+              <Text className="text-rally-600 font-semibold">Go back</Text>
+            </Pressable>
+          </>
+        )}
+      </SafeAreaView>
+    );
+  }
 
   const cleanBody = cleanEmailBody(email.body_text);
   const bodyIsLong = cleanBody.length > 500;
@@ -1016,9 +954,9 @@ export default function EmailDetailScreen() {
             {/* Override / manual select */}
             <DropdownField
               label={tournamentMatch && !overrideMatch ? 'Change match' : 'Select tournament'}
-              value={overrideMatch}
-              options={tournaments.map((t) => t.name)}
-              onChange={setOverrideMatch}
+              value={matchOptions.find((o) => o.id === overrideMatch)?.label ?? ''}
+              options={matchOptions.map((o) => o.label)}
+              onChange={(label) => setOverrideMatch(matchOptions.find((o) => o.label === label)?.id ?? '')}
             />
 
             {/* Suggested updates */}

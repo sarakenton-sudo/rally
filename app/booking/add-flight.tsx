@@ -13,6 +13,8 @@ import { useAuth } from '@/providers/AuthProvider';
 import { insertFlightBooking, updateFlightBooking as updateFlightBookingDB, deleteFlightBooking as deleteFlightBookingDB } from '@/hooks/useSupabaseData';
 import type { FlightBooking } from '@/types/database';
 import { showToast } from '@/components/Toast';
+import { toLocalYMD } from '@/lib/dates';
+import { tournamentOptions as buildTournamentOptions } from '@/lib/tournamentMatch';
 
 const AIRLINES = [
   'Southwest', 'Delta', 'United', 'American', 'JetBlue',
@@ -84,10 +86,11 @@ export default function AddFlightBookingScreen() {
   // Athlete/season selection for filtering tournaments
   const hasMultipleAthletes = athletes.length > 1;
   const [selectedAthleteId, setSelectedAthleteId] = useState(() => {
-    if (existing) {
-      const t = tournaments.find((tour) => tour.id === existing.tournament_id);
+    const initialTid = existing?.tournament_id ?? params.tournamentId;
+    if (initialTid) {
+      const t = tournaments.find((tour) => tour.id === initialTid);
       const s = t ? seasons.find((se) => se.id === t.season_id) : null;
-      return s?.athlete_id ?? athletes[0]?.id ?? '';
+      if (s?.athlete_id) return s.athlete_id;
     }
     const activeSeason = seasons.find((s) => s.id === activeSeasonId);
     return activeSeason?.athlete_id ?? athletes[0]?.id ?? '';
@@ -98,16 +101,14 @@ export default function AddFlightBookingScreen() {
     return new Set(athleteSeasons.map((s) => s.id));
   }, [seasons, selectedAthleteId]);
 
-  const filteredTournaments = useMemo(
-    () => tournaments.filter((t) => t.travel_required && athleteSeasonIds.has(t.season_id)),
+  // Every tournament for this athlete (travel ones first), picked by id.
+  const tournamentChoices = useMemo(
+    () => buildTournamentOptions(tournaments.filter((t) => athleteSeasonIds.has(t.season_id))),
     [tournaments, athleteSeasonIds]
   );
-
-  const tournamentOptions = useMemo(
-    () => filteredTournaments.map((t) => t.name),
-    [filteredTournaments]
-  );
-  const selectedTournamentName = tournaments.find((t) => t.id === selectedTournamentId)?.name ?? '';
+  const tournamentOptions = useMemo(() => tournamentChoices.map((o) => o.label), [tournamentChoices]);
+  const selectedTournamentName = tournamentChoices.find((o) => o.id === selectedTournamentId)?.label
+    ?? buildTournamentOptions(tournaments.filter((t) => t.id === selectedTournamentId))[0]?.label ?? '';
 
   const handleAthleteChange = (name: string) => {
     const a = athletes.find((ath) => `${ath.first_name}${ath.last_name ? ' ' + ath.last_name : ''}` === name);
@@ -117,9 +118,9 @@ export default function AddFlightBookingScreen() {
     }
   };
 
-  const handleTournamentChange = (name: string) => {
-    const t = tournaments.find((tour) => tour.name === name);
-    if (t) setSelectedTournamentId(t.id);
+  const handleTournamentChange = (label: string) => {
+    const o = tournamentChoices.find((c) => c.label === label);
+    if (o) setSelectedTournamentId(o.id);
   };
 
   const addTraveler = () => {
@@ -156,6 +157,8 @@ export default function AddFlightBookingScreen() {
 
     const travelerNames = travelers.map((t) => t.trim()).filter(Boolean);
     if (travelerNames.length === 0) { showAlert('Missing field', 'Please add at least one traveler name.'); return; }
+    // Editing a flight that isn't loaded would otherwise insert a duplicate.
+    if (editId && !existing) { showAlert('Not loaded', 'This flight isn\'t loaded yet. Go back, pull to refresh, and try again.'); return; }
 
     setIsSaving(true);
 
@@ -166,8 +169,8 @@ export default function AddFlightBookingScreen() {
       confirmation_code: confirmationCode.trim().toUpperCase(),
       ticket_number: ticketNumber.trim() || null,
       flight_number: flightNumber.trim() || null,
-      departure_date: departureDate.toISOString().split('T')[0],
-      return_date: returnDate ? returnDate.toISOString().split('T')[0] : null,
+      departure_date: toLocalYMD(departureDate),
+      return_date: returnDate ? toLocalYMD(returnDate) : null,
       departure_time: departureTime.trim() || null,
       arrival_time: arrivalTime.trim() || null,
       seat_number: seatNumber.trim() || null,
