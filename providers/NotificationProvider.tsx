@@ -193,6 +193,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           router.push('/coach-schedule');
         } else if (data?.type === 'lesson_changed') {
           router.push('/coaching');
+        } else if (data?.type === 'ai_consent_needed') {
+          router.push('/settings/email-forward');
         } else if (data?.type === 'lesson_reminder') {
           router.push('/(tabs)');
         } else if (data?.type === 'coach_week_ahead' || data?.type === 'coach_tomorrow_schedule') {
