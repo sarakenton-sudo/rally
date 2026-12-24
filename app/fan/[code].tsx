@@ -15,7 +15,7 @@ import { APP_STORE_URL, parseFanCode, rememberFanCode, acceptFanInvite } from '@
 export default function FanInvite() {
   const { code: raw } = useLocalSearchParams<{ code: string }>();
   const code = parseFanCode(String(raw ?? ''));
-  const { session } = useAuth();
+  const { session, refreshProfile } = useAuth();
   const [info, setInfo] = useState<{ guest_name: string | null; athlete_first_name: string } | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +31,7 @@ export default function FanInvite() {
     if (!session) { router.push({ pathname: '/auth', params: { signup: 'true', fan: code } }); return; }
     setBusy(true);
     const { error: e } = await acceptFanInvite(code);
+    if (!e) await refreshProfile(); // role is now 'fan': otherwise routing bounces to parent onboarding
     setBusy(false);
     if (e) { setError(e); return; }
     router.replace('/fan-home' as any);

@@ -178,10 +178,12 @@ export default function OnboardingScreen() {
     if (!code) { setInviteError('Please enter your invite code.'); return; }
     setInviteLoading(true);
     setInviteError('');
-    const { error } = await acceptInvite(code);
+    const { error, fan } = await acceptInvite(code);
     setInviteLoading(false);
     if (error) {
       setInviteError(error);
+    } else if (fan) {
+      router.replace('/fan-home' as any);
     } else {
       // Invite accepted — refresh data and go to tabs
       await refresh();
@@ -573,7 +575,7 @@ export default function OnboardingScreen() {
             <View style={{ marginTop: 32, width: '100%', maxWidth: 320 }}>
               <View style={{ height: 1, backgroundColor: '#D8E2EC', marginBottom: 20 }} />
               <Text style={{ fontSize: 14, fontFamily: 'NunitoSans-SemiBold', color: '#6B8BA8', textAlign: 'center', marginBottom: 12 }}>
-                Co-parent, athlete, or family member?{'\n'}Enter your invite code to join.
+                Co-parent, athlete, or fan?{'\n'}Enter the code from your invite to join.
               </Text>
               <TextInput
                 style={{

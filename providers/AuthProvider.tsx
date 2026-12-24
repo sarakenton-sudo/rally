@@ -10,7 +10,7 @@ import type { Session, User } from '@supabase/supabase-js';
 import type { UserProfile, AccountType } from '@/types/database';
 import { resetStores } from '@/lib/resetStores';
 import { applyPendingMarketing } from '@/lib/marketing';
-import { takeFanCode, acceptFanInvite } from '@/lib/fan';
+import { takeFanCode, acceptFanInvite, parseFanCode } from '@/lib/fan';
 
 interface AuthContextType {
   session: Session | null;
@@ -24,7 +24,10 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
-  acceptInvite: (code: string) => Promise<{ error: string | null }>;
+  /** Accepts a co-parent/athlete code (12 hex) or a fan code (8 chars). `fan` is true for a fan code. */
+  acceptInvite: (code: string) => Promise<{ error: string | null; fan?: boolean }>;
+  /** Re-reads the profile (role changes after joining as a fan). */
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -40,6 +43,7 @@ const AuthContext = createContext<AuthContextType>({
   resetPassword: async () => ({ error: null }),
   updatePassword: async () => ({ error: null }),
   acceptInvite: async () => ({ error: null }),
+  refreshProfile: async () => {},
 });
 
 export function useAuth() {
@@ -309,7 +313,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null };
   };
 
+  const refreshProfile = async () => {
+    if (session?.user) await fetchUserProfile(session.user.id);
+  };
+
   const acceptInvite = async (code: string) => {
+    // Fan codes are 8 letters/numbers; co-parent and athlete codes are 12 hex.
+    // A grandparent who signed up as a parent types their fan code here.
+    if (parseFanCode(code).length === 8) {
+      const r = await acceptFanInvite(code);
+      if (r.error) return { error: r.error };
+      await refreshProfile();
+      return { error: null, fan: true };
+    }
     const { data, error } = await supabase.rpc('accept_athlete_invite', { code });
     if (error) return { error: error.message };
     const result = data as { success: boolean; error?: string; message?: string };
@@ -322,7 +338,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, userProfile, isLoading, signIn, signUp, signInWithGoogle, signInWithApple, signOut, resetPassword, updatePassword, acceptInvite }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, userProfile, isLoading, signIn, signUp, signInWithGoogle, signInWithApple, signOut, resetPassword, updatePassword, acceptInvite, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );
