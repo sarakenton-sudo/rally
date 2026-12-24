@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, Alert, Platform } from 'react-native';
 import { SafeAreaView } from '@/components/SafeAreaView';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { fmtMoney, isSupabaseConfigured } from '@/lib/coach';
 import {
@@ -9,6 +9,7 @@ import {
   fetchMyCharges, openReceipt, type SavedPaymentMethod, type ParentCharge,
 } from '@/lib/payments';
 import { useIconColors } from '@/lib/colors';
+import { PAYMENTS_ENABLED } from '@/lib/config';
 import { notifySuccess, notifyError, tapLight } from '@/lib/haptics';
 
 const OFFLINE = ['cash', 'venmo', 'zelle', 'other'];
@@ -28,7 +29,14 @@ function chargeStatus(c: ParentCharge): { label: string; color: string } {
   return { label: 'Pay coach directly', color: '#6B8BA8' };
 }
 
-export default function PaymentSettingsScreen() {
+// Deep links (rally://…/payments) still resolve while payments are off: send
+// them home instead of showing a card/Stripe screen.
+export default function PaymentSettingsScreenGate() {
+  if (!PAYMENTS_ENABLED) return <Redirect href="/hub" />;
+  return <PaymentSettingsScreen />;
+}
+
+function PaymentSettingsScreen() {
   const ic = useIconColors();
   const { pm_setup, session_id } = useLocalSearchParams<{ pm_setup?: string; session_id?: string }>();
   const [pm, setPm] = useState<SavedPaymentMethod | null>(null);
