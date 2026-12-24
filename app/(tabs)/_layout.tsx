@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import SeasonSwitcher from '@/components/SeasonSwitcher';
 import QuickAddSheet from '@/components/QuickAddSheet';
+import AiConsentPrompt from '@/components/AiConsentPrompt';
 import { CORAL } from '@/lib/colors';
 
 const logoWhite = require('@/assets/images/rallyhub_lockup_white.png');
@@ -100,6 +101,7 @@ export default function TabLayout() {
         <Tabs.Screen name="hub" options={{ title: 'Settings', ...hidden }} />
       </Tabs>
       <QuickAddSheet visible={addOpen} onClose={() => setAddOpen(false)} />
+      <AiConsentPrompt />
     </View>
   );
 }

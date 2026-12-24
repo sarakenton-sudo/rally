@@ -8,9 +8,8 @@ import { useIconColors } from '@/lib/colors';
 import { smartExtract } from '@/lib/schedule-parser';
 import { parseSchoolSchedule, normalizeGames, type ExtractedGame } from '@/lib/scheduleGames';
 import { extractTournamentDetails } from '@/lib/tournament-detail-parser';
-
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+import { useAiConsent } from '@/hooks/useAiConsent';
+import { callAiFunction, aiConfigured } from '@/lib/aiConsent';
 
 const EXAMPLE_TEXT = `Hey parents! Here's our updated tournament schedule for the spring:
 
@@ -60,6 +59,7 @@ export default function PasteImportScreen() {
   const [text, setText] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const ai = useAiConsent();
 
   const handleExtract = async () => {
     const trimmed = text.trim();
@@ -67,6 +67,9 @@ export default function PasteImportScreen() {
       setErrorMsg('Paste a schedule, coach message, or email to extract tournaments.');
       return;
     }
+    // Ask once, right before the first AI call; "Not now" → local parsers.
+    let aiAllowed: boolean | undefined;
+    const allowAi = async () => (aiAllowed ??= aiConfigured && (await ai.ensure()));
 
     setErrorMsg('');
     setIsExtracting(true);
@@ -77,21 +80,9 @@ export default function PasteImportScreen() {
         let details = null;
 
         // Try AI extraction
-        if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+        if (await allowAi()) {
           try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 15000);
-            const resp = await fetch(`${SUPABASE_URL}/functions/v1/extract-tournament-details`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-                'apikey': SUPABASE_ANON_KEY,
-              },
-              body: JSON.stringify({ text: trimmed }),
-              signal: controller.signal,
-            });
-            clearTimeout(timeout);
+            const resp = await callAiFunction('extract-tournament-details', { text: trimmed }, { timeoutMs: 15000 });
             if (resp.ok) {
               const data = await resp.json();
               if (data?.details) details = data.details;
@@ -126,21 +117,9 @@ export default function PasteImportScreen() {
       let games: ExtractedGame[] = [];
 
       // Try AI extraction via edge function first
-      if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+      if (await allowAi()) {
         try {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 15000);
-          const resp = await fetch(`${SUPABASE_URL}/functions/v1/extract-schedule`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-              'apikey': SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ text: trimmed }),
-            signal: controller.signal,
-          });
-          clearTimeout(timeout);
+          const resp = await callAiFunction('extract-schedule', { text: trimmed }, { timeoutMs: 15000 });
           const data = await resp.json();
           if (resp.ok) games = normalizeGames(data.games);
           if (resp.ok && data.tournaments && data.tournaments.length > 0) {
@@ -276,6 +255,7 @@ export default function PasteImportScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }

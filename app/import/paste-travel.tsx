@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { useIconColors } from '@/lib/colors';
+import { useAiConsent } from '@/hooks/useAiConsent';
 
 const EXAMPLE_TEXT = `Hotel Confirmation - Marriott Marquis Houston
 Confirmation #: MQ8834721
@@ -26,6 +27,7 @@ export default function PasteTravelScreen() {
   const [text, setText] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const ai = useAiConsent();
 
   const showError = (title: string, msg: string) => {
     if (Platform.OS === 'web') {
@@ -48,19 +50,17 @@ export default function PasteTravelScreen() {
     try {
       let bookings;
 
-      if (isSupabaseConfigured) {
+      // Ask before sending to Anthropic; "Not now" → local parser.
+      if (isSupabaseConfigured && (await ai.ensure())) {
+        // functions.invoke sends the signed-in user's token.
         const { data, error } = await supabase.functions.invoke('extract-travel', {
           body: { text: trimmed },
         });
-
-        if (error) throw new Error(error.message);
-        bookings = data?.bookings;
-
-        // If edge function returned nothing, fall back to local extraction
-        if (!bookings || bookings.length === 0) {
-          bookings = mockExtractTravel(trimmed);
-        }
-      } else {
+        if (error) console.warn('[paste-travel] AI extraction failed, using local parser:', error.message);
+        else bookings = data?.bookings;
+      }
+      // AI off, failed or found nothing → local extraction
+      if (!bookings || bookings.length === 0) {
         bookings = mockExtractTravel(trimmed);
       }
 
@@ -129,7 +129,7 @@ export default function PasteTravelScreen() {
             <View className="flex-row items-start">
               <Ionicons name="sparkles" size={18} color="#3B82B0" />
               <Text className="text-sm text-rally-700 dark:text-rally-300 ml-2 flex-1">
-                Paste any text containing travel details. AI will extract the details automatically.
+                Paste any text containing travel details. With your OK, AI from Anthropic (Claude) reads it and pulls out the details.
               </Text>
             </View>
           </View>
@@ -185,6 +185,7 @@ export default function PasteTravelScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      {ai.sheet}
     </SafeAreaView>
   );
 }
