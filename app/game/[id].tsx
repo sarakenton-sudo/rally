@@ -10,6 +10,7 @@ import { useIconColors } from '@/lib/colors';
 import { tapLight } from '@/lib/haptics';
 import { fetchTeamEvent, deleteTeamEvent, gameTitle, hasStreetAddress } from '@/lib/teamEvents';
 import { timeWithZone } from '@/lib/gameTime';
+import { useAuth } from '@/providers/AuthProvider';
 
 const GAME_COLOR = '#0f766e';
 type Game = NonNullable<Awaited<ReturnType<typeof fetchTeamEvent>>>;
@@ -17,6 +18,7 @@ type Game = NonNullable<Awaited<ReturnType<typeof fetchTeamEvent>>>;
 /** Game / team event detail: who, when, where (+ directions), and delete. */
 export default function GameDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const readOnly = useAuth().userProfile?.role === 'athlete'; // athlete logins are view-only
   const ic = useIconColors();
   const [game, setGame] = useState<Game | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,10 +66,10 @@ export default function GameDetailScreen() {
                 <Ionicons name="chevron-back" size={20} color="white" />
                 <Text className="text-white text-sm ml-0.5">Back</Text>
               </Pressable>
-              <Pressable onPress={() => router.push({ pathname: '/game/edit' as any, params: { id: game.id } })} className="flex-row items-center rounded-full px-3 py-1.5 active:opacity-80" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }} accessibilityLabel="Edit">
+              {!readOnly && <Pressable onPress={() => router.push({ pathname: '/game/edit' as any, params: { id: game.id } })} className="flex-row items-center rounded-full px-3 py-1.5 active:opacity-80" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }} accessibilityLabel="Edit">
                 <Ionicons name="create-outline" size={15} color="white" />
                 <Text className="text-white text-sm font-semibold ml-1">Edit</Text>
-              </Pressable>
+              </Pressable>}
             </View>
             <Text className="text-xs font-bold uppercase tracking-wider text-white/90">
               {kind}{game.home_away ? ` · ${game.home_away === 'home' ? 'Home' : 'Away'}` : ''}
@@ -115,7 +117,7 @@ export default function GameDetailScreen() {
         ) : null}
 
         {/* Delete: second tap confirms */}
-        {confirm ? (
+        {readOnly ? null : confirm ? (
           <View className="flex-row mt-6" style={{ gap: 8 }}>
             <Pressable onPress={() => setConfirm(false)} className="flex-1 rounded-xl py-3 items-center border border-parchment dark:border-rally-900 active:opacity-70">
               <Text className="text-sm font-semibold text-bark dark:text-cream">Keep it</Text>
