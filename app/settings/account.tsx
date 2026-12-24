@@ -107,6 +107,15 @@ export default function AccountScreen() {
   };
 
   const isAdmin = userProfile?.role === 'admin';
+  const isCoach = userProfile?.account_type === 'coach';
+  const isFan = (userProfile?.role as string) === 'fan';
+  const roleLabel = isCoach ? 'Coach' : isFan ? 'Fan' : (userProfile?.role ?? 'admin');
+  // What deleting removes, in terms of this kind of account.
+  const deleteCopy = isCoach
+    ? "This permanently deletes your login, your coaching listing and booking page, your availability, session types, client list, and your lesson and payment history in RallyHUB. Families keep their own athlete records. This can't be undone."
+    : isFan
+      ? "This permanently deletes your login and stops you following the family. The family's schedule isn't affected. This can't be undone."
+      : "This permanently deletes your login, your saved logins and notes, and any athletes that only you manage, with their teams and tournaments. Athletes shared with a co-parent stay with them, along with the family's travel and fans. Coaches keep the lesson records they need. This can't be undone.";
   const isPrimaryAdmin = adminAthletes.some((aa) => aa.admin_id === user?.id && aa.is_primary);
 
   return (
@@ -143,7 +152,7 @@ export default function AccountScreen() {
         <View className="bg-cream dark:bg-bark-light rounded-xl p-4 border border-parchment dark:border-rally-900 mb-3">
           <Text className="text-xs text-stone uppercase tracking-wider mb-1">Role</Text>
           <Text className="text-base text-bark dark:text-cream font-semibold capitalize">
-            {userProfile?.role ?? 'admin'}
+            {roleLabel}
           </Text>
           {userProfile?.role === 'athlete' && (
             <Text className="text-xs text-stone mt-1">
@@ -258,7 +267,7 @@ export default function AccountScreen() {
             <View className="rounded-xl p-4 border border-red-300 bg-red-50 dark:bg-red-900/20">
               <Text className="text-sm font-bold text-red-700">Delete your RallyHUB account?</Text>
               <Text className="text-xs text-red-700 mt-1 leading-4">
-                This permanently deletes your login, your saved logins and notes, your lesson history, and any athletes that only you manage, with their teams and tournaments. Athletes shared with a co-parent stay with them. This can't be undone.
+                {deleteCopy}
               </Text>
               <Text className="text-xs text-bark dark:text-cream mt-3 mb-1">Type DELETE to confirm</Text>
               <TextInput

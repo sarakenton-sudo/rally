@@ -119,6 +119,9 @@ export default function CoachDashboardScreen() {
             >
               <Text className="text-base font-semibold text-cream">Set up my coaching profile</Text>
             </Pressable>
+            <Pressable onPress={() => router.push('/settings/account')} className="mt-6 py-2" accessibilityLabel="Delete my account">
+              <Text className="text-xs font-semibold text-stone underline">Delete my account</Text>
+            </Pressable>
           </View>
         </ScrollView>
       ) : (
@@ -332,6 +335,14 @@ export default function CoachDashboardScreen() {
             onPress={() => router.push('/coach/payments')}
           />) : null}
           <ShareWithCoaches fromName={coachProfile?.display_name} />
+          {/* Account: sign out / delete (App Store 5.1.1(v)) — coaches have no parent Settings */}
+          <DashRow
+            icon="person-outline"
+            color="#8FA8BF"
+            title="Delete my account"
+            subtitle="Your account, sign out, and deletion"
+            onPress={() => router.push('/settings/account')}
+          />
         </ScrollView>
       )}
     </SafeAreaView>
