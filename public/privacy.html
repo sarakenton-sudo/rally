@@ -75,7 +75,7 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
 <section class="policy-hero">
   <div class="policy-eyebrow">Legal</div>
   <h1 class="policy-headline">Privacy Policy</h1>
-  <div class="policy-effective">Effective Date: October 26, 2026</div>
+  <div class="policy-effective">Effective Date: December 23, 2026</div>
 </section>
 
 <div class="policy-content">
@@ -112,8 +112,8 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
 
   <h3>Email &amp; Communication Data</h3>
   <ul>
-    <li>If you connect your Gmail account, paste text into the App, or forward emails to plans@rally-hub.com, we process that content to extract tournament, hotel, travel, game, and cancellation information</li>
-    <li>We use only the content necessary to build your itinerary; we do not read, store, or share unrelated emails</li>
+    <li>If you paste text into the App or forward emails to plans@rally-hub.com, we process that content to find tournament, hotel, travel, game, and cancellation details</li>
+    <li>We save the emails you forward, and the details found in them, in your family's inbox in the App so you can review them. We only receive emails you choose to forward. We don't have access to the rest of your inbox</li>
   </ul>
 
   <h3>Tournament &amp; Travel Information</h3>
@@ -143,8 +143,8 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
   <p>We use your information to:</p>
   <ul>
     <li>Build and maintain your tournament itineraries and season schedule</li>
-    <li>Extract relevant details from confirmations and schedules you paste or forward</li>
-    <li>Book and manage lessons, collect required documents, and process lesson payments</li>
+    <li>With your permission, use AI to pull details out of confirmations and schedules you paste or forward (see section 5)</li>
+    <li>Book and manage lessons, collect required documents, and keep track of lesson payments a coach records (families pay coaches directly; RallyHUB does not process payments)</li>
     <li>Send push notifications and emails about lessons, reminders, cancellation deadlines, and schedule changes</li>
     <li>Share tournament information, streaming links, and tickets with guests and fans you designate</li>
     <li>Store and retrieve logins and platform links in your Credential Vault</li>
@@ -158,16 +158,17 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
   <h2>4. How We Store and Protect Your Information</h2>
   <ul>
     <li>Your data is stored in a managed database (Supabase) that encrypts data at rest and is SOC 2 compliant. All data travels between your device and our servers over encrypted connections (HTTPS)</li>
-    <li>Passwords saved in the Credential Vault are additionally encrypted using Supabase Vault, with an encryption key kept separately from the data. A password is decrypted only when a member of your family chooses to view or copy it, and on iPhone that requires Face ID or your device passcode</li>
+    <li>Passwords saved in the Credential Vault are additionally encrypted using Supabase Vault, with an encryption key kept separately from the data. A password is decrypted only when a member of your family chooses to view or copy it, and on iPhone that requires Face ID or your device passcode. A passcode must be set on the iPhone to view saved passwords</li>
     <li>Access to family data is restricted so that only you, your co-parents, and the people you choose to share with can see it</li>
   </ul>
 
-  <h2>5. Email Access</h2>
+  <h2>5. AI and Email Processing</h2>
   <ul>
-    <li>If you connect Gmail or forward emails to plans@rally-hub.com, we read those emails only to extract itinerary information</li>
-    <li>We do not store full email content beyond what is needed to build your itinerary, and we do not share it except with the AI service described in section 6</li>
-    <li>Information we receive from Gmail is used only to provide these features and is never sold or used for advertising. RallyHUB's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements</li>
-    <li>You may revoke Gmail access at any time through your Google account settings</li>
+    <li>RallyHUB uses AI from Anthropic (Claude) to read what you paste or forward and pull out your booking details. The text is sent to Anthropic for this purpose</li>
+    <li>Before any text is sent to Anthropic, the App asks for your permission. You can allow it or choose Not now. You can turn it on or off at any time in Settings → Email Forwarding</li>
+    <li>If AI is off, you can still add everything by hand. Emails you forward are still saved to your family's inbox, but they aren't read by AI until you turn it on</li>
+    <li>In a shared family, each parent makes their own choice. Emails you forward follow your own setting</li>
+    <li>We only use this content to build your schedule and travel plans. We never sell it or use it for advertising</li>
   </ul>
 
   <h2>6. Sharing Your Information</h2>
@@ -176,7 +177,7 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
     <li><strong>With coaches you book:</strong> your athlete's profile, health and safety information, emergency contact, and the documents you sign for that coach</li>
     <li><strong>With families who book you (for coaches):</strong> your listing, availability, and lesson details</li>
     <li><strong>With co-parents, athletes, guests, and fans you invite,</strong> as described in section 1</li>
-    <li><strong>With service providers</strong> who operate the App under confidentiality obligations: Supabase (database and hosting), Vercel (website hosting), SendGrid (email), Apple and Expo (push notifications), Google (Gmail connection and sign-in, if you use them), and Anthropic (the AI service that reads text you paste or forward to extract schedule and travel details)</li>
+    <li><strong>With service providers</strong> who operate the App under confidentiality obligations: Supabase (database, sign-in and file storage), Vercel (website hosting), SendGrid (email), Twilio (text messages), Apple and Expo (push notifications), Apple and Google (sign-in, if you use them), Google (venue and hotel address search), and Anthropic (the AI service that reads text you paste or forward, only if you allow it; see section 5)</li>
     <li>If required by law or to protect the rights and safety of our users</li>
   </ul>
 
@@ -185,8 +186,8 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
   <ul>
     <li>Access the personal information we hold about you</li>
     <li>Correct inaccurate data in the App or by contacting us</li>
-    <li>Delete your account at any time in the App: Settings → Account → Delete my account. You can also delete an athlete from their profile</li>
-    <li>Revoke connected account access (e.g., Gmail) at any time</li>
+    <li>Delete your account at any time in the App: Settings → Account &amp; Co-Parent → Delete my account. Coaches: Business tab → Delete my account. You can also delete an athlete from their profile. If you signed in with Apple, we also revoke RallyHUB's access with Apple</li>
+    <li>Turn AI reading of pasted and forwarded text on or off (section 5)</li>
     <li>Opt out of marketing emails (section 3)</li>
   </ul>
   <p>For anything else, contact us at <a href="mailto:hello@rally-hub.com">hello@rally-hub.com</a>. We will respond within 30 days.</p>
@@ -195,7 +196,7 @@ footer{background:var(--navy);border-top:1px solid rgba(255,255,255,0.07);paddin
   <p>RallyHUB is built for adults (18+) &mdash; parents, guardians, coaches, and invited family members &mdash; and is not directed to children. The one exception is a view-only athlete account: a parent or guardian may invite their own athlete, if the athlete is 13 or older, to see that athlete's schedule. The parent controls and can remove that account at any time. Children under 13 may not have an account. Information about a youth athlete (such as name, team, schedule, or health notes) is entered and managed by the athlete's parent or guardian, and is used only to organize that athlete's activities and, when the parent books a lesson, shared with that coach. We never send marketing to athletes. If you believe a child under 13 has an account, contact us at hello@rally-hub.com and we will delete it.</p>
 
   <h2>9. Data Retention</h2>
-  <p>We keep your data while your account is active. When you delete your account, we delete or anonymize your personal data within 30 days, except lesson, payment, and signed-document records that a coach needs for their business records, which are kept as long as needed for those records and to meet legal and tax obligations.</p>
+  <p>We keep your data while your account is active. When you delete your account, we delete your account, photos, saved passwords, and connected sign-in access right away, and delete or anonymize the rest of your personal data within 30 days. If you share your family with a co-parent, the family's athletes, schedule, travel, and saved logins stay with your co-parent. Lesson, payment, and signed-document records that a coach needs for their business records are kept, with your account removed from them, as long as needed for those records and to meet legal and tax obligations.</p>
 
   <h2>10. Changes to This Policy</h2>
   <p>We may update this Privacy Policy from time to time. We will notify you of material changes via push notification or email. Continued use of the App after changes constitutes acceptance of the updated policy.</p>
