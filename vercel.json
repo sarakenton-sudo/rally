@@ -18,6 +18,14 @@
       "destination": "/fan/[code]"
     },
     {
+      "source": "/join/:code",
+      "destination": "/join/[code]"
+    },
+    {
+      "source": "/connect/:code",
+      "destination": "/connect/[code]"
+    },
+    {
       "source": "/coaching/:coachId",
       "destination": "/coaching/[coachId]"
     },

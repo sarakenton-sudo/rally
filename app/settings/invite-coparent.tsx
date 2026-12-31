@@ -260,7 +260,7 @@ export default function InviteCoParentScreen() {
                   Invite Created
                 </Text>
                 <Text className="text-sm text-stone dark:text-parchment mt-2 text-center">
-                  Send them the invite text. They get the app, create an account and enter this code.
+                  Send them the invite text. The link in it has their code, so there's nothing to type.
                 </Text>
               </View>
 
@@ -280,7 +280,7 @@ export default function InviteCoParentScreen() {
                 <Ionicons name="copy-outline" size={18} color="#FEFEFE" />
                 <Text className="text-base font-semibold text-white ml-2">Copy invite text</Text>
               </Pressable>
-              <Text className="text-xs text-stone text-center mt-2">Paste it into a text. It links to the app and has the code on its own line.</Text>
+              <Text className="text-xs text-stone text-center mt-2">Paste it into a text. They tap the link to get the app or join on the web.</Text>
 
               <Pressable
                 className="border border-rally-600 rounded-xl py-4 items-center mt-3 active:opacity-80"

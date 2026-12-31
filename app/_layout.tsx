@@ -140,7 +140,7 @@ function RootLayoutNav() {
     const inAuthFlow = segments[0] === 'auth' || segments[0] === 'landing';
     const inOnboarding = segments[0] === 'onboarding';
     // Public coach booking pages work logged out.
-    const inPublic = segments[0] === 'book' || segments[0] === 'fan';   // fan invite page works signed out
+    const inPublic = ['book', 'fan', 'join', 'connect', 'share'].includes(segments[0] as string); // booking and invite pages work signed out
     const isFan = (userProfile?.role as string) === 'fan';
     // Lesson-first parents (arrived via a coach's page) can book without the
     // team/season onboarding.
@@ -200,7 +200,7 @@ function RootLayoutNav() {
   }
 
   // Website, signed in (not on sign-in or public pages): push to the app.
-  const publicPage = !segments[0] || ['auth', 'book', 'fan', 'landing', 'auth-callback'].includes(segments[0] as string);
+  const publicPage = !segments[0] || ['auth', 'book', 'fan', 'join', 'connect', 'share', 'landing', 'auth-callback'].includes(segments[0] as string);
   const appRole = (userProfile?.role as string) === 'fan' ? 'fan' : isCoach ? 'coach' : 'parent';
   const showGetApp = Platform.OS === 'web' && !!session && !publicPage;
 

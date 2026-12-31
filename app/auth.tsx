@@ -9,6 +9,10 @@ import type { AccountType } from '@/types/database';
 import { rememberCoachInvite } from '@/lib/coachInvites';
 import { rememberFanCode, checkFanCode } from '@/lib/fan';
 import { rememberInviteCode } from '@/lib/pendingInvite';
+import { parseInvite, looksPasted } from '@/lib/inviteLink';
+import { fetchCoachInvite } from '@/lib/invitePreview';
+import { rememberNextPath } from '@/lib/bookingPage';
+import PasteInviteButton from '@/components/PasteInviteButton';
 import { useLocalSearchParams } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { savePendingMarketing, MARKETING_CONSENT_LABEL } from '@/lib/marketing';
@@ -70,9 +74,10 @@ export default function AuthScreen() {
   const handleAppleSignIn = async () => {
     setMessage(null);
     if (isSignUp) savePendingMarketing(marketing, 'signup_apple');
-    if (!(await fanCodeOk())) return;
-    rememberTypedInvite();
-    const { error, isNewRelayUser } = await signInWithApple(isSignUp ? accountType : undefined);
+    const { ok, invite } = await prepareInvite();
+    if (!ok) return;
+    if (invite?.kind === 'family') rememberInviteCode(invite.code);
+    const { error, isNewRelayUser } = await signInWithApple(isSignUp ? (invite ? 'parent' : accountType) : undefined);
     if (error) setMessage({ text: error, type: 'error' });
     // New account on Hide My Email: it can't match an existing Google/email login,
     // so say how to avoid a duplicate account (one-time, right after sign-up).
@@ -88,33 +93,76 @@ export default function AuthScreen() {
   const [accountType, setAccountType] = useState<AccountType>(getInitialAccountType);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  // Invite emails link to /auth?signup=true&invite=CODE so the code is pre-filled.
-  const [inviteCode, setInviteCode] = useState(getInitialInvite);
+  // One field for every invite: fan, co-parent, athlete or a coach's client code.
+  // Invite links pre-fill it (?invite=CODE or ?fan=CODE).
+  const [code, setCode] = useState(() => getInitialFanCode() || getInitialInvite());
   const [marketing, setMarketing] = useState(true);
-  const [hasInviteCode, setHasInviteCode] = useState(() => !!getInitialInvite());
-  // Fans sign up with the code from their invite text (rally-hub.com/fan/CODE pre-fills it).
+  const [showCodeOnSignIn, setShowCodeOnSignIn] = useState(false);
   const [isFan, setIsFan] = useState(() => !!getInitialFanCode());
-  const [fanCode, setFanCode] = useState(getInitialFanCode);
-  const hasFanCode = isSignUp && isFan;
   // In the app, the fan invite page passes ?fan=CODE as a route param.
-  const params = useLocalSearchParams<{ fan?: string }>();
+  const params = useLocalSearchParams<{ fan?: string; invite?: string; signup?: string }>();
   useEffect(() => {
     const c = String(params.fan ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
-    if (c) { setIsFan(true); setFanCode(c); setIsSignUp(true); }
+    if (c) { setIsFan(true); setCode(c); setIsSignUp(true); }
   }, [params.fan]);
-  // Co-parent/athlete invite code: Apple, Google and email sign-in apply it
-  // after the account is signed in (AuthProvider). Email sign-up applies it directly.
-  const rememberTypedInvite = () => { if (hasInviteCode && !hasFanCode && inviteCode.trim()) rememberInviteCode(inviteCode.trim()); };
-  // Accepted after sign-up (AuthProvider), which routes the new account to the fan view.
-  const rememberTypedFanCode = () => { if (hasFanCode && fanCode.trim()) rememberFanCode(fanCode.trim()); };
-  /** Fans: check the code before creating the account, so a typo gets a clear message. */
-  const fanCodeOk = async (): Promise<boolean> => {
-    if (!hasFanCode) return true;
-    if (!fanCode.trim()) { setMessage({ text: 'Enter the fan code from your invite text.', type: 'error' }); return false; }
-    const { ok } = await checkFanCode(fanCode);
-    if (!ok) { setMessage({ text: "That fan code isn't valid or was already used. If you already joined with it, tap Sign In instead. Otherwise check the 8 letters and numbers in your invite, or ask the family for a new one.", type: 'error' }); return false; }
-    rememberTypedFanCode();
-    return true;
+  // Same for the co-parent/athlete page (?invite=CODE) and the coach page (?signup=true).
+  useEffect(() => {
+    if (params.signup === 'true') setIsSignUp(true);
+    const c = String(params.invite ?? '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    if (c) { setIsFan(false); setCode(c); setIsSignUp(true); }
+  }, [params.invite, params.signup]);
+
+  type Invite = { kind: 'fan' | 'family' | 'coach'; code: string; coachName?: string };
+  /** Reads a link, a code or the whole text, and works out which kind of invite it is. */
+  const readInvite = async (text: string): Promise<{ invite: Invite | null; error: string | null }> => {
+    const inv = parseInvite(text);
+    if (!inv) return { invite: null, error: "That doesn't look like a RallyHUB invite code. Check it, or copy the link from your invite text and paste it here." };
+    if (inv.kind === 'family') return { invite: { kind: 'family', code: inv.code }, error: null };
+    // 8 characters: a fan's code or a coach's.
+    if (inv.kind !== 'coach' && (await checkFanCode(inv.code)).ok) return { invite: { kind: 'fan', code: inv.code }, error: null };
+    if (inv.kind !== 'fan' && !isFan) {
+      const { data, known } = await fetchCoachInvite(inv.code);
+      if (data || !known) return { invite: { kind: 'coach', code: inv.code, coachName: data?.display_name }, error: null };
+    }
+    return { invite: null, error: "That invite code isn't valid or was already used. If you already joined with it, tap Sign in instead. Otherwise check the code, or ask for a new invite." };
+  };
+  const selectFor = (inv: Invite) => { setCode(inv.code); setIsFan(inv.kind === 'fan'); setAccountType('parent'); };
+
+  const applyPastedInvite = async (text: string) => {
+    const { invite, error } = await readInvite(text);
+    if (!invite) { setMessage({ text: error!, type: 'error' }); return; }
+    setIsSignUp(true);
+    selectFor(invite);
+    const next = invite.kind === 'fan' ? 'Create your free account to follow along.'
+      : invite.kind === 'coach' ? `Create your account to connect with ${invite.coachName ?? 'your coach'}.`
+      : 'Create your account to join.';
+    setMessage({ text: `Invite code added. ${next} Already have an account? Tap Sign in.`, type: 'success' });
+  };
+  const onCodeChange = (t: string) => {
+    if (looksPasted(t)) { applyPastedInvite(t); return; }
+    setCode(t.replace(/[^a-zA-Z0-9]/g, ''));
+  };
+
+  /**
+   * Before any sign-up or sign-in: check the code and remember it, so it's applied
+   * once the account is signed in (AuthProvider, or the /connect page for a coach).
+   * A bad code stops a sign-up with a clear message, but never blocks signing in.
+   */
+  const prepareInvite = async (): Promise<{ ok: boolean; invite: Invite | null }> => {
+    if (!code.trim()) {
+      if (!isSignUp || !isFan) return { ok: true, invite: null };
+      setMessage({ text: 'Enter the invite code from your text.', type: 'error' });
+      return { ok: false, invite: null };
+    }
+    const { invite, error } = await readInvite(code);
+    if (!invite) {
+      if (isSignUp) setMessage({ text: error!, type: 'error' });
+      return { ok: !isSignUp, invite: null };
+    }
+    if (isSignUp) selectFor(invite);
+    if (invite.kind === 'fan') rememberFanCode(invite.code);
+    else if (invite.kind === 'coach') rememberNextPath(`/connect/${invite.code}`);
+    return { ok: true, invite };
   };
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -133,18 +181,20 @@ export default function AuthScreen() {
     try {
       if (isSignUp) {
         savePendingMarketing(marketing, 'signup_email'); // recorded once the new profile loads
-        if (!(await fanCodeOk())) { setLoading(false); return; }
-        const { error } = await signUp(email.trim(), password, accountType, hasFanCode ? fanCode.trim() : undefined);
+        const { ok, invite } = await prepareInvite();
+        if (!ok) { setLoading(false); return; }
+        const { error } = await signUp(email.trim(), password, invite ? 'parent' : accountType, invite?.kind === 'fan' ? invite.code : undefined);
         if (error) { setLoading(false); setMessage({ text: `Sign up error: ${error}`, type: 'error' }); return; }
-        if (hasInviteCode && !hasFanCode && inviteCode.trim()) {
-          const { error: inviteError } = await acceptInvite(inviteCode.trim());
+        if (invite?.kind === 'family') {
+          const { error: inviteError } = await acceptInvite(invite.code);
           if (inviteError) { setLoading(false); setMessage({ text: `Account created but invite failed: ${inviteError}`, type: 'error' }); return; }
         }
         setLoading(false);
         setMessage({ text: 'Account created! Check your email for a confirmation link, then sign in.', type: 'success' });
         setIsSignUp(false);
       } else {
-        rememberTypedInvite();
+        const { invite } = await prepareInvite();
+        if (invite?.kind === 'family') rememberInviteCode(invite.code);
         const { error } = await signIn(email.trim(), password);
         setLoading(false);
         if (error) { setMessage({ text: `Sign in error: ${error}`, type: 'error' }); return; }
@@ -161,9 +211,10 @@ export default function AuthScreen() {
     setGoogleLoading(true);
     // Google can't carry the Coach choice itself — pass it so it's applied after sign-in.
     if (isSignUp) savePendingMarketing(marketing, 'signup_google');
-    if (!(await fanCodeOk())) { setGoogleLoading(false); return; }
-    rememberTypedInvite();
-    const { error } = await signInWithGoogle(isSignUp ? accountType : undefined);
+    const { ok, invite } = await prepareInvite();
+    if (!ok) { setGoogleLoading(false); return; }
+    if (invite?.kind === 'family') rememberInviteCode(invite.code);
+    const { error } = await signInWithGoogle(isSignUp ? (invite ? 'parent' : accountType) : undefined);
     setGoogleLoading(false);
     if (error) setMessage({ text: error, type: 'error' });
   };
@@ -251,6 +302,38 @@ export default function AuthScreen() {
             </View>
           )}
 
+          {/* Invite code: always open on Create account; behind a link on Sign in */}
+          {isSignUp || showCodeOnSignIn || code ? (
+            <View style={{ marginBottom: 16 }}>
+              <Text style={{ fontSize: 13, color: 'rgba(255,255,255,0.7)', fontFamily: 'NunitoSans-SemiBold', marginBottom: 8 }}>
+                {isSignUp && isFan ? 'Invite code' : 'Invite code (if you have one)'}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ flex: 1 }}>
+                  <FormField
+                    label=""
+                    value={code}
+                    onChangeText={onCodeChange}
+                    placeholder="Enter or paste code"
+                    accessibilityLabel="Invite code"
+                    testID="invite-code"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    autoComplete="off"
+                    keyboardType="ascii-capable"
+                    darkBg
+                  />
+                </View>
+                <PasteInviteButton onText={applyPastedInvite} />
+              </View>
+            </View>
+          ) : (
+            <Pressable className="mb-4 active:opacity-70" onPress={() => setShowCodeOnSignIn(true)}>
+              <Text style={{ fontSize: 13, color: '#7DBDD9', fontFamily: 'NunitoSans-SemiBold' }}>Have an invite code?</Text>
+            </Pressable>
+          )}
+
           {/* Account type picker (sign-up only) — above Google + email so it applies to both */}
           {isSignUp && (
             <View style={{ marginBottom: 16 }}>
@@ -274,7 +357,7 @@ export default function AuthScreen() {
               </View>
               {isFan && (
                 <Text style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', fontFamily: 'NunitoSans-Regular', marginTop: 8 }}>
-                  Following a grandkid, niece or friend? Use the fan code from the family's invite text.
+                  Following a grandkid, niece or friend? Use the invite code from the family's text.
                 </Text>
               )}
               {!isFan && accountType === 'coach' && (
@@ -384,45 +467,6 @@ export default function AuthScreen() {
             <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)', fontFamily: 'NunitoSans-Regular', marginTop: -6, marginBottom: 12 }}>
               On iPhone, if Safari fills a "Strong Password" you can't change, tap "Other Options" → "Choose My Own Password".
             </Text>
-          )}
-
-          {/* Co-parent / athlete invite code (not for fans) */}
-          {!hasFanCode && (
-            <Pressable className="mb-3 active:opacity-70" onPress={() => setHasInviteCode(!hasInviteCode)}>
-              <Text style={{ fontSize: 13, color: '#7DBDD9', fontFamily: 'NunitoSans-SemiBold' }}>
-                {hasInviteCode ? 'Remove invite code' : 'Have an invite code? (co-parent or athlete)'}
-              </Text>
-            </Pressable>
-          )}
-          {hasInviteCode && !hasFanCode && (
-            <FormField
-              label="Invite Code"
-              value={inviteCode}
-              onChangeText={(t) => setInviteCode(t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())}
-              placeholder="e.g. a1b2c3d4e5f6"
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              keyboardType="ascii-capable"
-              darkBg
-            />
-          )}
-
-          {/* Fan code (sign-up as Fan): required, checked before the account is created */}
-          {hasFanCode && (
-            <FormField
-              label="Fan Code"
-              value={fanCode}
-              onChangeText={(t) => setFanCode(t.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8))}
-              placeholder="8 letters and numbers, e.g. 6C2DR3TA"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              spellCheck={false}
-              autoComplete="off"
-              keyboardType="ascii-capable"
-              darkBg
-            />
           )}
 
           {/* Forgot password (sign-in only) */}

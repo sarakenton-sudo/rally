@@ -33,7 +33,7 @@ test('coach sign-up link preselects Coach (A-08)', async ({ page }) => {
   await page.goto('/auth?signup=true&role=coach');
   await expect(page.getByText('Create Account', { exact: true })).toBeVisible();
   await expect(page.getByText('Coach', { exact: true })).toBeVisible();
-  await expect(page.getByText('Parent / Guardian', { exact: true })).toBeVisible();
+  await expect(page.getByText('Parent', { exact: true })).toBeVisible();
   done();
 });
 
@@ -61,10 +61,9 @@ test('show password toggle (A-05)', async ({ page }) => {
 
 test('invite code field accepts any case and spaces (CO-02)', async ({ page }) => {
   await page.goto('/auth?signup=true');
-  await page.getByText('Have an invite code?').click();
-  const code = page.getByPlaceholder('e.g. a1b2c3d4e5f6');
+  const code = page.getByLabel('Invite code'); // open by default on sign-up
   await code.pressSequentially('AB12 cd34');
-  await expect(code).toHaveValue('ab12cd34');
+  await expect(code).toHaveValue('AB12cd34');
 });
 
 test('wrong password shows an error, not a crash (A-01)', async ({ page }) => {
@@ -111,4 +110,110 @@ test('admin deep links load, not 404 (AD-02)', async ({ request }) => {
   for (const path of ['/admin', '/admin/leads', '/admin/settings']) {
     expect((await request.get(path)).status(), path).toBe(200);
   }
+});
+
+// ---- Invite pages. Made-up invites: lookups are answered here and every other
+// backend call is blocked, so nothing is read from or written to the database. ----
+const INVITES = {
+  get_fan_invite: { guest_name: 'Linda', athlete_first_name: 'Ava', joined: false },
+  get_family_invite: { invite_type: 'admin', inviter_first_name: 'Jordan', athlete_first_names: 'Ava & Mason' },
+  get_coach_client_invite: { display_name: 'Coach Ben', slug: null },
+};
+async function mockInvites(page: import('@playwright/test').Page, answers: Record<string, unknown> = INVITES) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => { sessionStorage.setItem('copied', t); } } });
+  });
+  await page.route(/\/(rest|auth|functions)\/v1\//, (route) => {
+    const fn = route.request().url().match(/\/rpc\/(\w+)/)?.[1];
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
+    return fn && fn in answers ? route.fulfill({ status: 200, headers, json: answers[fn] }) : route.abort();
+  });
+  await page.route(/testflight\.apple\.com|apps\.apple\.com/, (route) => route.fulfill({ contentType: 'text/html', body: 'app store' }));
+}
+
+for (const [name, path, heading] of [
+  ['fan', '/fan/AB23CD45', "Linda, follow Ava's volleyball season"],
+  ['co-parent', '/join/a1b2c3d4e5f6', "Jordan invited you to follow and help with Ava & Mason's season"],
+  ['coach client', '/connect/AB23CD45', 'Coach Ben invited you to book lessons'],
+] as const) {
+  test(`${name} invite page: get the app copies the code first`, async ({ page }) => {
+    await mockInvites(page);
+    await page.goto(path);
+    await expect(page.getByText(heading)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue on the web' })).toBeVisible();
+    await page.getByRole('button', { name: 'Get the free app' }).click();
+    await expect(page).toHaveURL(/testflight\.apple\.com|apps\.apple\.com/);
+    await page.goto('/privacy'); // back on our site to read what was copied
+    expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(path.split('/').pop());
+  });
+}
+
+test('athlete invite page is worded for the athlete', async ({ page }) => {
+  await mockInvites(page, { get_family_invite: { invite_type: 'athlete', inviter_first_name: 'Jordan', athlete_first_names: 'Ava' } });
+  await page.goto('/join/a1b2c3d4e5f6');
+  await expect(page.getByText('Ava, your season is on RallyHUB')).toBeVisible();
+});
+
+test('continue on the web: the code is filled in', async ({ page }) => {
+  await mockInvites(page);
+  await page.goto('/join/a1b2c3d4e5f6');
+  await page.getByRole('button', { name: 'Continue on the web' }).click();
+  await expect(page.getByLabel('Invite code')).toHaveValue('a1b2c3d4e5f6');
+  await page.goto('/fan/AB23CD45');
+  await page.getByRole('button', { name: 'Continue on the web' }).click();
+  await expect(page.getByLabel('Invite code')).toHaveValue('AB23CD45');
+});
+
+test('coach invite: sign-up remembers to come back and connect', async ({ page }) => {
+  await mockInvites(page);
+  await page.goto('/connect/AB23CD45');
+  await page.getByRole('button', { name: 'Continue on the web' }).click();
+  await expect(page.getByText('I am a...')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('rally.nextAfterAuth'))).toContain('/connect/AB23CD45');
+});
+
+test('pasting a whole invite text into the code box finds the code', async ({ page }) => {
+  await mockInvites(page);
+  await page.goto('/auth?signup=true');
+  await page.getByLabel('Invite code').fill('I added you to RallyHUB. Tap to join: https://rally-hub.com/join/a1b2c3d4e5f6');
+  await expect(page.getByLabel('Invite code')).toHaveValue('a1b2c3d4e5f6');
+  await expect(page.getByText(/Invite code added/)).toBeVisible();
+});
+
+test('used or expired invite says so; a failed lookup still lets people continue', async ({ page }) => {
+  await mockInvites(page, { get_family_invite: null });
+  await page.goto('/join/a1b2c3d4e5f6');
+  await expect(page.getByText("This invite link isn't valid")).toBeVisible();
+  await page.goto('/connect/AB23CD45'); // not answered above: the lookup fails
+  await expect(page.getByText('Your coach invited you to book lessons')).toBeVisible({ timeout: 20_000 });
+});
+
+test('sign-up with a code: a bad one is refused, a co-parent code goes through', async ({ page }) => {
+  await mockInvites(page, { get_fan_invite: null, get_coach_client_invite: null });
+  let signUps = 0;
+  await page.route(/\/auth\/v1\/signup/, (route) => { if (route.request().method() === 'POST') signUps++; return route.abort(); });
+  await page.goto('/auth?signup=true');
+  await page.getByPlaceholder('you@example.com').fill('made-up@example.com');
+  await page.getByPlaceholder('••••••••').fill('made-up-password-1');
+  await page.getByLabel('Invite code').fill('ZZ99ZZ99');
+  await page.getByText('Create Account', { exact: true }).last().click();
+  await expect(page.getByText(/isn't valid or was already used/)).toBeVisible();
+  expect(signUps).toBe(0);
+  await page.getByLabel('Invite code').fill('A1B2 C3D4 E5F6');
+  await page.getByText('Create Account', { exact: true }).last().click();
+  await expect.poll(() => signUps).toBeGreaterThan(0);
+});
+
+test('share page: another family can get the app or sign up, no code', async ({ page }) => {
+  await mockInvites(page);
+  await page.goto('/share');
+  await expect(page.getByText('Your volleyball season, all in one place')).toBeVisible();
+  await expect(page.getByText(/invite code/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue on the web' }).click();
+  await expect(page.getByText('I am a...')).toBeVisible();
+  await expect(page.getByLabel('Invite code')).toHaveValue('');
+  await page.goto('/share');
+  await page.getByRole('button', { name: 'Get the free app' }).click();
+  await expect(page).toHaveURL(/testflight\.apple\.com|apps\.apple\.com/);
 });

@@ -81,7 +81,7 @@ export default function AthleteAccountCard({ athleteId, firstName, hasLogin }: {
 
   if (loading) return <ActivityIndicator color="#3B82B0" className="my-3" />;
 
-  // Text it instead of (or as well as) email: same invite, app link first.
+  // Text it instead of (or as well as) email: same invite, one link.
   const copyText = async () => {
     if (!invite) return;
     const text = familyInviteMessage('athlete', firstName, invite.invite_code);

@@ -12,11 +12,10 @@ import { SITE_URL } from '@/lib/config';
 export const APP_STORE_URL = 'https://testflight.apple.com/join/cfEYHwkd';
 export const fanInviteUrl = (code: string) => `${SITE_URL}/fan/${code}`;
 
-/** The text the parent pastes into Messages: what it is, the app link, and their code. */
+/** The text the parent pastes into Messages: what it is and one link, which has their code in it. */
 export function fanInviteMessage(fanFirst: string, athleteNames: string, code: string) {
   const hi = fanFirst ? `Hi ${fanFirst}! ` : '';
-  return `${hi}Follow ${athleteNames}'s volleyball season on RallyHUB: tournament and game dates, locations and live streams, with alerts on game day. It's free.\n\n` +
-    `1. Get the app: ${APP_STORE_URL}\n2. Sign up as a Fan and enter code ${code}\n\nOr tap ${fanInviteUrl(code)}`;
+  return `${hi}Follow ${athleteNames}'s volleyball season on RallyHUB: tournament and game dates, locations and live streams, with alerts on game day. It's free.\n\n${fanInviteUrl(code)}`;
 }
 
 /** Normalizes a pasted code or link (…/fan/ABCD2345) to the bare code. */

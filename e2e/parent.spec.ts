@@ -200,7 +200,7 @@ test.describe('signed out', () => {
   test('sign up as a Fan with a wrong code is refused before the account is made', async ({ page }) => {
     await page.goto('/auth?signup=true');
     await page.getByLabel('Fan', { exact: true }).locator('visible=true').first().click();
-    await page.getByPlaceholder(/8 letters and numbers/).fill('RALLY');
+    await page.getByLabel('Invite code').fill('RALLY123');
     await page.getByPlaceholder('you@example.com').fill(`qa.fan.${Date.now()}@example.com`);
     await page.getByPlaceholder('••••••••').fill('Test123!x');
     await page.getByText(/^Create Account$|^Sign Up$/).locator('visible=true').first().click();

@@ -1,4 +1,5 @@
 import { track } from '@/lib/track-event';
+import { parseInvite, looksPasted } from '@/lib/inviteLink';
 import { useState } from 'react';
 import {
   View,
@@ -579,7 +580,13 @@ export default function OnboardingScreen() {
                 placeholder="Enter invite code"
                 placeholderTextColor="#8FA8BF"
                 value={inviteCode}
-                onChangeText={(t) => { setInviteCode(t.replace(/[^a-zA-Z0-9]/g, '').toLowerCase()); setInviteError(''); }}
+                onChangeText={(t) => {
+                  setInviteError('');
+                  // Pasted the link or the whole text: pick the code out of it.
+                  const inv = looksPasted(t) ? parseInvite(t) : null;
+                  if (inv?.kind === 'coach') { router.push(`/connect/${inv.code}` as any); return; }
+                  setInviteCode((inv?.code ?? t).replace(/[^a-zA-Z0-9]/g, '').toLowerCase());
+                }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 spellCheck={false}

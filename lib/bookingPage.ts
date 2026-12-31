@@ -63,11 +63,18 @@ export function bookButtonSnippet(slug: string, accent: string) {
 
 // After sign-up/sign-in, send the visitor back to the page they came from.
 const NEXT_KEY = 'rally.nextAfterAuth';
+// In the app there's no page reload, so memory is enough.
+let nextMemory: { path: string; at: number } | null = null;
 export function rememberNextPath(path: string) {
+  nextMemory = { path, at: Date.now() };
   if (Platform.OS === 'web') { try { localStorage.setItem(NEXT_KEY, JSON.stringify({ path, at: Date.now() })); } catch {} }
 }
 export function takeNextPath(): string | null {
-  if (Platform.OS !== 'web') return null;
+  if (Platform.OS !== 'web') {
+    const v = nextMemory;
+    nextMemory = null;
+    return v && Date.now() - v.at < 60 * 60 * 1000 ? v.path : null;
+  }
   try {
     const raw = localStorage.getItem(NEXT_KEY);
     localStorage.removeItem(NEXT_KEY);

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View, Text, TextInput, Pressable, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { showToast } from '@/components/Toast';
-import { APP_STORE_URL } from '@/lib/fan';
+import { shareAppMessage } from '@/lib/inviteText';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
@@ -24,7 +24,7 @@ export default function ReferFriend() {
   async function copyInvite() {
     tapLight();
     track('referral_copied');
-    const msg = `I've been using RallyHUB for our volleyball season: tournaments, hotels, team codes and stream links all in one place. It's free: ${APP_STORE_URL}`;
+    const msg = shareAppMessage();
     try {
       if (Platform.OS === 'web') await navigator.clipboard.writeText(msg);
       else await Clipboard.setStringAsync(msg);
@@ -81,8 +81,8 @@ export default function ReferFriend() {
             <Ionicons name="heart" size={18} color="#DB2777" />
           </View>
           <View className="flex-1">
-            <Text className="text-sm font-bold text-bark dark:text-cream">Know someone who'd love RallyHUB?</Text>
-            <Text className="text-xs text-stone dark:text-parchment mt-0.5">Copy an invite to text them, or email it</Text>
+            <Text className="text-sm font-bold text-bark dark:text-cream">Know another volleyball family?</Text>
+            <Text className="text-xs text-stone dark:text-parchment mt-0.5">Share RallyHUB so they can set up their own</Text>
           </View>
         </View>
 

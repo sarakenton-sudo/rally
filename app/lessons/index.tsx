@@ -14,6 +14,7 @@ import {
 } from '@/lib/coach';
 import OpenTimesList from '@/components/OpenTimesList';
 import { connectViaBookingPage } from '@/lib/bookingPage';
+import { parseInvite } from '@/lib/inviteLink';
 import { findLessonPattern, type RebookSuggestion } from '@/lib/plusSheet';
 import { useCoachInvite } from '@/lib/useCoachInvite';
 import { trackEvent } from '@/lib/track-event';
@@ -66,7 +67,8 @@ export default function LessonsEntryScreen() {
   };
 
 
-  // Accepts a booking-page URL (…/book/<slug>) or a coach's client code.
+  // Accepts a booking-page URL (…/book/<slug>), an invite link (…/connect/<code>),
+  // the whole invite text, or a coach's client code.
   const enterLink = async () => {
     const v = link.trim();
     if (!v) return;
@@ -78,7 +80,7 @@ export default function LessonsEntryScreen() {
       const r = await connectViaBookingPage(slug);
       coachId = r.coachId; err = r.error;
     } else {
-      const r = await connectToCoach(v);
+      const r = await connectToCoach(parseInvite(v)?.code ?? v);
       coachId = r.data?.coach_id ?? null; err = r.error;
     }
     setBusy(false);

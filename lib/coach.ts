@@ -1,3 +1,4 @@
+import { coachClientInviteMessage } from '@/lib/inviteText';
 import { track } from '@/lib/track-event';
 import * as ImagePicker from 'expo-image-picker';
 import type { NewClientInput } from '@/lib/clientForm';
@@ -877,13 +878,10 @@ export async function fetchSchedule(from: Date, to: Date): Promise<{ data: Sched
 
 // ---- Coach "+" sheet helpers ----
 
-/** Text a coach sends a family so they connect (client code) — or book from the page if published. */
+/** Text a coach sends a family so they connect. One link (/connect/CODE), or the booking page if there's no code. */
 export function familyInviteMessage(coach: Coach): string {
-  const c = coach as any;
-  const page = c.booking_page_published && coach.slug ? `https://rally-hub.com/book/${coach.slug}` : null;
-  return page
-    ? `${coach.display_name} invited you to book lessons on RallyHUB! 🏐\n\nSee open times and request one here: ${page}`
-    : `${coach.display_name} invited you to book lessons on RallyHUB! 🏐\n\n1) Sign up: https://rally-hub.com/auth?signup=true\n2) Open the Hub tab → "My Coaches"\n3) Enter code: ${coach.invite_code ?? ''}`;
+  if (coach.invite_code) return coachClientInviteMessage(coach.display_name, coach.invite_code);
+  return `${coach.display_name} invited you to book lessons on RallyHUB: https://rally-hub.com/${coach.slug ? `book/${coach.slug}` : 'auth?signup=true'}`;
 }
 
 export interface UnpaidLesson {
