@@ -44,7 +44,7 @@
         "expo-calendar",
         {
           "calendarPermission": "RallyHUB adds your tournaments and lessons to your calendar and checks which ones are already there.",
-          "remindersPermission": false
+          "remindersPermission": "RallyHUB does not use your reminders. It only adds tournaments and lessons to your calendar."
         }
       ],
       [
