@@ -125,7 +125,7 @@ async function lesson(s) {
   console.log('\nLesson from open time to paid and cancelled');
   const [P, C, AT, F] = await Promise.all([role('PARENT'), role('COACH'), role('ATHLETE'), signIn(s.users.fan.email, s.users.fan.password)]);
   const me = must(await C.from('coaches').select('*').eq('user_id', C.uid).single(), 'coach');
-  const type = must(await C.from('session_types').select('id, name').eq('coach_id', me.id).eq('is_active', true).limit(1).single(), 'lesson type');
+  const type = must(await C.from('session_types').select('id, name').eq('coach_id', me.id).eq('is_active', true).eq('booking_mode', 'request').limit(1).single(), 'lesson type');
   const fac = (await C.from('facilities').select('id').eq('coach_id', me.id).limit(1).maybeSingle()).data;
   const slot = async (n) => {
     const at = new Date(Date.now() + n * 864e5); at.setMinutes(7, 0, 0);

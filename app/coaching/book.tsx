@@ -142,6 +142,7 @@ export default function BookScreen() {
   };
 
   const selectedType = types.find((t) => t.id === sessionTypeId);
+  const instant = selectedType?.booking_mode === 'instant'; // confirmed right away, no coach approval
 
   const handleSubmit = async () => {
     const fail = (msg: string) => { setFormError(msg); notifyError(); };
@@ -174,7 +175,7 @@ export default function BookScreen() {
         const msg = error.message.includes('COACH_NOT_READY')
           ? "This coach hasn't finished setting up bookings yet. Let them know, and try again soon."
           : error.message.replace(/^[A-Z_]+: /, '');
-        showAlert("Couldn't send request", msg); notifyError(); return;
+        showAlert(instant ? "Couldn't book the lesson" : "Couldn't send request", msg); notifyError(); return;
       }
       if (data?.request_id) notifyCoachOfRequest(data.request_id);
       notifySuccess();
@@ -200,13 +201,13 @@ export default function BookScreen() {
           <Pressable onPress={() => router.back()} className="p-1">
             <Ionicons name="close" size={24} color={ic.muted} />
           </Pressable>
-          <Text className="text-lg font-bold text-bark dark:text-cream">Request a Lesson</Text>
+          <Text className="text-lg font-bold text-bark dark:text-cream">{instant ? 'Book a Lesson' : 'Request a Lesson'}</Text>
           <Pressable
             onPress={handleSubmit}
             disabled={submitting || loading}
             className={`px-4 py-1.5 rounded-lg ${submitting || loading ? 'bg-parchment' : 'bg-rally-600 active:opacity-80'}`}
           >
-            <Text className="text-sm font-semibold text-cream">{submitting ? 'Sending...' : 'Request'}</Text>
+            <Text className="text-sm font-semibold text-cream">{submitting ? (instant ? 'Booking...' : 'Sending...') : instant ? 'Book' : 'Request'}</Text>
           </Pressable>
         </View>
 
@@ -415,7 +416,7 @@ export default function BookScreen() {
             <View className="bg-cream dark:bg-bark-light rounded-lg px-3 py-2 mb-6 flex-row items-start">
               <Ionicons name="information-circle" size={15} color={ic.muted} style={{ marginTop: 1 }} />
               <Text className="text-xs text-stone dark:text-parchment ml-1.5 flex-1">
-                You're sending a request — the coach reviews it before it's confirmed.{coachPay?.enabled ? " You won't be charged until then." : ''}
+                {instant ? "This time is confirmed as soon as you tap Book." : `You're sending a request — the coach reviews it before it's confirmed.${coachPay?.enabled ? " You won't be charged until then." : ''}`}
               </Text>
             </View>
             <View className="h-8" />
