@@ -6,10 +6,10 @@ import { SITE_URL } from '@/lib/config';
 // Fans (00095): friends and family who follow a family's athletes in the app.
 // Read-only: tournaments and games. Each invite has its own one-time code.
 
-// Where "get the app" links go. While RallyHUB is in TestFlight this is the
-// public TestFlight link; switch back to the App Store link at launch:
+// Every "get the app" link goes to rally-hub.com/get, which forwards to TestFlight
+// for now. At launch, change only the /get redirect in vercel.json to
 //   https://apps.apple.com/app/id6762097230
-export const APP_STORE_URL = 'https://testflight.apple.com/join/cfEYHwkd';
+export const APP_STORE_URL = `${SITE_URL}/get`;
 export const fanInviteUrl = (code: string) => `${SITE_URL}/fan/${code}`;
 
 /** The text the parent pastes into Messages: what it is and one link, which has their code in it. */

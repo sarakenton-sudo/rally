@@ -17,6 +17,8 @@ interface SeasonState {
   tournamentTickets: TournamentTicket[];
   activeSeasonId: string | null;
   isLoading: boolean;
+  /** Changing it reloads the family's data (useSupabaseData). See requestReload. */
+  reloadToken: number;
   hideTravelCosts: boolean;
 
   setTournamentTickets: (tickets: TournamentTicket[]) => void;
@@ -55,6 +57,8 @@ interface SeasonState {
   scheduleTeam: string;
   setScheduleFilter: (f: { athlete?: string; team?: string }) => void;
   setLoading: (loading: boolean) => void;
+  /** This login's access just changed (invite accepted): reload, and count as loading until it's done. */
+  requestReload: () => void;
   setHideTravelCosts: (hide: boolean) => void;
 }
 
@@ -72,6 +76,7 @@ export const useSeasonStore = create<SeasonState>((set) => ({
   tournamentTickets: [],
   activeSeasonId: null,
   isLoading: false,
+  reloadToken: 0,
   hideTravelCosts: false,
 
   setTournamentTickets: (tournamentTickets) => set({ tournamentTickets }),
@@ -146,5 +151,6 @@ export const useSeasonStore = create<SeasonState>((set) => ({
   scheduleTeam: 'all',
   setScheduleFilter: (f) => set((st) => ({ scheduleAthlete: f.athlete ?? st.scheduleAthlete, scheduleTeam: f.team ?? st.scheduleTeam })),
   setLoading: (isLoading) => set({ isLoading }),
+  requestReload: () => set((s) => ({ isLoading: true, reloadToken: s.reloadToken + 1 })),
   setHideTravelCosts: (hideTravelCosts) => set({ hideTravelCosts }),
 }));

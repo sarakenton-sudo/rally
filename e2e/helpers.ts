@@ -29,7 +29,13 @@ export async function signIn(page: Page, role: Role) {
   await page.getByPlaceholder('••••••••').fill(c.password);
   await page.getByText('Sign In', { exact: true }).click();
   await expect(page).not.toHaveURL(/\/auth/, { timeout: 25_000 });
+  // First visit: answer the AI permission pop-up, or it covers every screen.
+  const notNow = page.getByText('Not now', { exact: true }).locator('visible=true').first();
+  if (await notNow.waitFor({ timeout: 6000 }).then(() => true, () => false)) { await notNow.click(); await page.waitForTimeout(1000); }
 }
+
+/** In-app card payments are off in 1.0 (EXPO_PUBLIC_PAYMENTS_ENABLED). */
+export const paymentsOn = process.env.QA_PAYMENTS === '1';
 
 /** The floating + (parent) or center tab + (coach). */
 export const openPlus = (page: Page) => page.getByLabel('Add', { exact: true }).locator('visible=true').first().click();

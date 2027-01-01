@@ -13,7 +13,8 @@
 // or keep them in an untracked file:  node --env-file=.env.reviewer scripts/qa/seed-reviewer.mjs --yes
 // (EXPO_PUBLIC_SUPABASE_URL / EXPO_PUBLIC_SUPABASE_ANON_KEY work as fallbacks.)
 //
-// The service-role key is used only to create/confirm the two users. All data
+// SUPABASE_SERVICE_ROLE_KEY is optional: without it the two users are made with
+// a normal sign-up (or signed in, if they exist). All data
 // is written signed in as those users with the anon key, so RLS and triggers
 // run exactly as in the app (e.g. saved-login passwords go into the Vault).
 // Without --yes it only prints which project it would write to.
@@ -26,7 +27,7 @@ const ANON = env('SUPABASE_ANON_KEY', 'EXPO_PUBLIC_SUPABASE_ANON_KEY');
 const PARENT = { email: env('DEMO_PARENT_EMAIL'), password: env('DEMO_PARENT_PASSWORD') };
 const COACH = { email: env('DEMO_COACH_EMAIL'), password: env('DEMO_COACH_PASSWORD') };
 
-const missing = Object.entries({ SUPABASE_URL: URL, SUPABASE_SERVICE_ROLE_KEY: SERVICE, SUPABASE_ANON_KEY: ANON,
+const missing = Object.entries({ SUPABASE_URL: URL, SUPABASE_ANON_KEY: ANON,
   DEMO_PARENT_EMAIL: PARENT.email, DEMO_PARENT_PASSWORD: PARENT.password, DEMO_COACH_EMAIL: COACH.email, DEMO_COACH_PASSWORD: COACH.password })
   .filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) { console.error(`Missing env: ${missing.join(', ')}`); process.exit(1); }
@@ -34,7 +35,7 @@ console.log(`Target project: ${URL}\nParent: ${PARENT.email}\nCoach:  ${COACH.em
 if (!process.argv.includes('--yes')) { console.log('\nDry run. Re-run with --yes to write.'); process.exit(0); }
 
 const opts = { auth: { persistSession: false, autoRefreshToken: false } };
-const admin = createClient(URL, SERVICE, opts);
+const admin = SERVICE ? createClient(URL, SERVICE, opts) : null;
 const anon = () => createClient(URL, ANON, opts);
 let failures = 0;
 const ok = (b, m) => { console.log(`${b ? '✓' : '✗'} ${m}`); if (!b) failures++; return b; };
@@ -61,6 +62,17 @@ async function findUser(email) {
 
 async function ensureUser({ email, password }, accountType, displayName) {
   const meta = { account_type: accountType, full_name: displayName };
+  if (!admin) {
+    const c = anon();
+    let s = await c.auth.signInWithPassword({ email, password });
+    if (s.error) {
+      must(await c.auth.signUp({ email, password, options: { data: meta } }), `create ${accountType} user`);
+      s = await c.auth.signInWithPassword({ email, password });
+    }
+    must(s, `${accountType} sign-in`);
+    ok(true, `${accountType} user ready`);
+    return { c, uid: s.data.user.id };
+  }
   const found = await findUser(email);
   if (found) {
     const r = await admin.auth.admin.updateUserById(found.id, { password, email_confirm: true, user_metadata: { ...found.user_metadata, ...meta } });
@@ -81,7 +93,6 @@ async function ensureUser({ email, password }, accountType, displayName) {
 // PARENT
 // =====================================================================
 const { c: parent, uid: parentId } = await ensureUser(PARENT, 'parent', 'Jordan Carter');
-await parent.from('user_profiles').update({ display_name: 'Jordan Carter' }).eq('id', parentId);
 
 const t1 = nextSat(1), t2 = nextSat(3), t3 = nextSat(6);
 const TOURNAMENTS = [
@@ -110,9 +121,12 @@ if (!athletesNow?.length) {
   ok(!r.error, `family, team, 3 tournaments and guests${r.error ? ' — ' + r.error.message : ''}`);
 } else ok(true, 'family already set up');
 
+// After onboarding, which clears it.
+await parent.from('user_profiles').update({ display_name: 'Jordan Carter' }).eq('id', parentId);
 const athlete = must(await parent.from('athletes').select('id, first_name').order('created_at').limit(1).single(), 'read athlete');
 const season = must(await parent.from('seasons').select('id').eq('athlete_id', athlete.id).order('created_at', { ascending: false }).limit(1).single(), 'read season');
-await parent.from('seasons').update({ team_code: 'HC14BLK', default_streaming_platform: 'YouTube', default_stream_url: 'https://www.youtube.com/@RallyHUBDemo' }).eq('id', season.id);
+await parent.from('seasons').update({ team_code: 'HC14BLK' }).eq('id', season.id);
+await parent.from('athletes').update({ grad_year: Number(seasonYear.slice(0, 4)) + 4 }).eq('id', athlete.id); // a 14U player
 await parent.from('admin_config').update({ active_season_id: season.id }).eq('user_id', parentId);
 
 // Tournaments: find by name in this season; create, or move dates forward if they've passed.
@@ -223,7 +237,7 @@ let me = (await coach.from('coaches').select('*').eq('user_id', coachUid).maybeS
 if (!me) {
   const code = Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
   me = must(await coach.from('coaches').insert({
-    user_id: coachUid, display_name: 'Coach Riley Brooks', sport: 'volleyball', visibility: 'public',
+    user_id: coachUid, display_name: 'Coach Riley Brooks', sport: 'volleyball', visibility: 'private', // the booking page still works; never listed to real families
     bio: 'Former college setter. Private and small-group lessons focused on setting, serve receive and court IQ.',
     specialties: ['setting', 'serve receive', 'defense'], cost_tier: '$$', fee_handling: 'absorb',
     slug: `riley-brooks-${Math.random().toString(36).slice(2, 8)}`, invite_code: code,
@@ -259,7 +273,7 @@ for (const t of TYPES) {
 }
 ok(typeIds.length === 2, 'lesson types: Private $85, Semi-Private $60');
 
-// Open times over the next two weeks (find by start time).
+// Open times over the next four weeks (find by start time).
 const slotRow = (startsAt, seats = 1) => ({
   coach_id: me.id, facility_id: facility.id, facility_status: 'not_booked',
   session_type_id: typeIds[0], eligible_session_type_ids: typeIds,
@@ -267,7 +281,7 @@ const slotRow = (startsAt, seats = 1) => ({
   status: 'open', seats_total: seats, seats_taken: 0, visibility: 'all',
 });
 let createdSlots = 0;
-for (const d of [2, 4, 6, 8, 9, 11, 13]) {
+for (const d of [2, 4, 6, 8, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27]) { // long enough for a slow review
   const at = lessonAt(d);
   const { data: found } = await coach.from('slots').select('id').eq('coach_id', me.id).eq('starts_at', at.toISOString()).limit(1);
   if (found?.length) continue;
@@ -291,10 +305,10 @@ async function bookAndAccept(slotId, note) {
 }
 
 const nowIso = new Date().toISOString();
-const { data: myBookings } = await coach.from('bookings').select('id, status, payment_status, slots!inner(starts_at)')
+const { data: myBookings } = await coach.from('bookings').select('id, status, payment_status, slots!bookings_slot_id_fkey!inner(starts_at)')
   .eq('coach_id', me.id).eq('parent_user_id', parentId);
 const upcoming = (myBookings ?? []).filter((b) => b.slots.starts_at > nowIso && b.status === 'confirmed');
-const pastPaid = (myBookings ?? []).filter((b) => b.slots.starts_at <= nowIso && b.payment_status === 'captured');
+const past = (myBookings ?? []).filter((b) => b.slots.starts_at <= nowIso);
 
 if (upcoming.length) ok(true, `upcoming lesson already booked (${upcoming.length})`);
 else {
@@ -307,7 +321,7 @@ else {
 }
 
 // A past lesson, paid by Venmo, so lesson history and earnings aren't empty.
-if (pastPaid.length) ok(true, 'past paid lesson already there');
+if (past.length) ok(true, 'past paid lesson already there');
 else {
   const at = lessonAt(-3);
   const s = await coach.from('slots').insert(slotRow(at)).select('id').single();

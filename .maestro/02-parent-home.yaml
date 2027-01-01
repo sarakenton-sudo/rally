@@ -11,7 +11,7 @@ env: { EMAIL: "${QA_PARENT_EMAIL}", PASSWORD: "${QA_PARENT_PASSWORD}" }
 - tapOn: "Travel(,.*)?"
 - assertNotVisible: ".*Something went wrong.*"
 - tapOn: "Family(,.*)?"
-- assertVisible: '.*Co\-parents \& guests.*'
+- assertVisible: '.*Co\-parents \& fans.*'
 - tapOn: ".*Settings.*"
 - assertVisible: '.*Account \& Co\-Parent.*'
 - tapOn: '.*Account \& Co\-Parent.*'

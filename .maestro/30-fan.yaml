@@ -1,0 +1,19 @@
+# F-01…F-10: fan lands on the season, opens a tournament, settings, signs out
+# (account from scripts/qa/roles.mjs setup).
+appId: com.rallyhub.app
+tags: [fan, roles]
+env: { EMAIL: "${QA_ROLE_FAN_EMAIL}", PASSWORD: "${QA_ROLE_FAN_PASSWORD}" }
+---
+- runFlow: _signin.yaml
+- extendedWaitUntil: { visible: ".*Add all to calendar.*", timeout: 30000 }
+- assertNotVisible: ".*Family logins.*"
+- scrollUntilVisible: { element: ".*QA test Classic.*" }
+- tapOn: ".*QA test Classic.*"
+- extendedWaitUntil: { visible: ".*Add to my calendar.*", timeout: 10000 }
+- assertNotVisible: ".*QA test Hotel.*"
+- openLink: "rally://travel"
+- tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
+- assertNotVisible: ".*QA test Hotel.*"
+- tapOn: "Settings(,.*)?"
+- assertVisible: ".*Delete my account.*"
+- tapOn: ".*Sign Out.*"

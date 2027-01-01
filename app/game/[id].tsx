@@ -10,7 +10,7 @@ import { useIconColors } from '@/lib/colors';
 import { tapLight } from '@/lib/haptics';
 import { fetchTeamEvent, deleteTeamEvent, gameTitle, hasStreetAddress } from '@/lib/teamEvents';
 import { timeWithZone } from '@/lib/gameTime';
-import { useAuth } from '@/providers/AuthProvider';
+import { useReadOnly } from '@/lib/useReadOnly';
 
 const GAME_COLOR = '#0f766e';
 type Game = NonNullable<Awaited<ReturnType<typeof fetchTeamEvent>>>;
@@ -18,7 +18,7 @@ type Game = NonNullable<Awaited<ReturnType<typeof fetchTeamEvent>>>;
 /** Game / team event detail: who, when, where (+ directions), and delete. */
 export default function GameDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const readOnly = useAuth().userProfile?.role === 'athlete'; // athlete logins are view-only
+  const readOnly = useReadOnly(); // athletes and view-only co-parents
   const ic = useIconColors();
   const [game, setGame] = useState<Game | null>(null);
   const [loading, setLoading] = useState(true);

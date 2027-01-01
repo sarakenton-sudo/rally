@@ -12,6 +12,9 @@ import { useIconColors } from '@/lib/colors';
 import { supabase } from '@/lib/supabase';
 import { useSeasonStore } from '@/stores/useSeasonStore';
 import { tapLight, notifySuccess } from '@/lib/haptics';
+import ConfirmCheckbox from '@/components/ConfirmCheckbox';
+import { athleteConfirm } from '@/lib/ageConfirm';
+import { track } from '@/lib/track-event';
 import type { InviteType, AdminPermission } from '@/types/database';
 
 export default function InviteCoParentScreen() {
@@ -23,6 +26,7 @@ export default function InviteCoParentScreen() {
   const [email, setEmail] = useState('');
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [inviteType, setInviteType] = useState<InviteType>('admin');
   const [permission, setPermission] = useState<AdminPermission>('view');
   const [selectedAthleteId, setSelectedAthleteId] = useState<string | null>(
@@ -37,6 +41,10 @@ export default function InviteCoParentScreen() {
   const effectiveAthleteId = isAll ? (primaryLink?.athlete_id ?? athletes[0]?.id ?? null) : (selectedAthleteId ?? primaryLink?.athlete_id ?? null);
   const selectedAthlete = isAll ? null : athletes.find((a) => a.id === effectiveAthleteId);
 
+  // Holds the wording that was ticked, so picking a different athlete clears it.
+  const [ageConfirmed, setAgeConfirmed] = useState<string | null>(null);
+  const ageLabel = athleteConfirm(isAll ? athletes.map((a) => a.first_name).join(' and ') : (selectedAthlete?.first_name ?? 'My athlete'));
+
   const handleSendInvite = async () => {
     if (!email.trim()) {
       Alert.alert('Missing field', 'Please enter an email address.');
@@ -47,6 +55,11 @@ export default function InviteCoParentScreen() {
       return;
     }
 
+    if (inviteType === 'athlete' && ageConfirmed !== ageLabel) {
+      setFormError('Tick the box to confirm your athlete is 13 or older.');
+      return;
+    }
+    setFormError(null);
     setSending(true);
 
     // If "All Athletes" is selected, create an invite for each athlete
@@ -78,6 +91,7 @@ export default function InviteCoParentScreen() {
       Alert.alert('Error', firstError);
     } else {
       notifySuccess();
+      if (inviteType === 'athlete') track('athlete_age_confirmed', { athlete_ids: athleteIds, text: ageLabel });
       setInviteCode(lastCode);
 
       // Send the invite code to the invitee via email
@@ -241,6 +255,11 @@ export default function InviteCoParentScreen() {
                 autoCapitalize="none"
                 autoComplete="email"
               />
+
+              {inviteType === 'athlete' && (
+                <ConfirmCheckbox label={ageLabel} checked={ageConfirmed === ageLabel} onChange={(v) => { setAgeConfirmed(v ? ageLabel : null); setFormError(null); }} />
+              )}
+              {formError ? <Text className="text-sm text-red-700 mb-2">{formError}</Text> : null}
 
               <Pressable
                 className={`bg-rally-600 rounded-xl py-4 items-center mt-2 ${sending ? 'opacity-60' : 'active:opacity-80'}`}

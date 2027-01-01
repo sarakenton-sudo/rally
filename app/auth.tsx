@@ -10,8 +10,10 @@ import { rememberCoachInvite } from '@/lib/coachInvites';
 import { rememberFanCode, checkFanCode } from '@/lib/fan';
 import { rememberInviteCode } from '@/lib/pendingInvite';
 import { parseInvite, looksPasted } from '@/lib/inviteLink';
-import { fetchCoachInvite } from '@/lib/invitePreview';
+import { fetchCoachInvite, fetchFamilyInvite } from '@/lib/invitePreview';
 import { rememberNextPath } from '@/lib/bookingPage';
+import ConfirmCheckbox from '@/components/ConfirmCheckbox';
+import { ADULT_CONFIRM, INVITED_CONFIRM, savePendingAgeConfirm } from '@/lib/ageConfirm';
 import PasteInviteButton from '@/components/PasteInviteButton';
 import { useLocalSearchParams } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -65,7 +67,7 @@ function getInitialAccountType(): AccountType {
 }
 
 export default function AuthScreen() {
-  const { signIn, signUp, signInWithGoogle, signInWithApple, resetPassword, acceptInvite, signOut } = useAuth();
+  const { signIn, signUp, signInWithGoogle, signInWithApple, resetPassword, signOut } = useAuth();
   // Sign in with Apple: iPhone only (App Store 4.8 — offered alongside Google).
   const [appleAvailable, setAppleAvailable] = useState(false);
   useEffect(() => {
@@ -73,7 +75,8 @@ export default function AuthScreen() {
   }, []);
   const handleAppleSignIn = async () => {
     setMessage(null);
-    if (isSignUp) savePendingMarketing(marketing, 'signup_apple');
+    if (!ageOk()) return;
+    if (isSignUp) { savePendingMarketing(marketing, 'signup_apple'); savePendingAgeConfirm(ageLabel); }
     const { ok, invite } = await prepareInvite();
     if (!ok) return;
     if (invite?.kind === 'family') rememberInviteCode(invite.code);
@@ -97,8 +100,16 @@ export default function AuthScreen() {
   // Invite links pre-fill it (?invite=CODE or ?fan=CODE).
   const [code, setCode] = useState(() => getInitialFanCode() || getInitialInvite());
   const [marketing, setMarketing] = useState(true);
-  const [showCodeOnSignIn, setShowCodeOnSignIn] = useState(false);
   const [isFan, setIsFan] = useState(() => !!getInitialFanCode());
+  // Required on sign-up. Holds the wording that was ticked, so it clears if the wording changes.
+  const [ageConfirmed, setAgeConfirmed] = useState<string | null>(null);
+  const ageLabel = !isFan && accountType !== 'coach' && parseInvite(code)?.kind === 'family' ? INVITED_CONFIRM : ADULT_CONFIRM;
+  const ageOk = () => {
+    if (!isSignUp || ageConfirmed === ageLabel) return true;
+    setMessage({ text: 'Tick the box to confirm your age, then try again.', type: 'error' });
+    return false;
+  };
+  const [showCodeOnSignIn, setShowCodeOnSignIn] = useState(false);
   // In the app, the fan invite page passes ?fan=CODE as a route param.
   const params = useLocalSearchParams<{ fan?: string; invite?: string; signup?: string }>();
   useEffect(() => {
@@ -117,14 +128,18 @@ export default function AuthScreen() {
   const readInvite = async (text: string): Promise<{ invite: Invite | null; error: string | null }> => {
     const inv = parseInvite(text);
     if (!inv) return { invite: null, error: "That doesn't look like a RallyHUB invite code. Check it, or copy the link from your invite text and paste it here." };
-    if (inv.kind === 'family') return { invite: { kind: 'family', code: inv.code }, error: null };
+    const invalid = "That invite code isn't valid or was already used. If you already joined with it, tap Sign in instead. Otherwise check the code, or ask for a new invite.";
+    if (inv.kind === 'family') {
+      const { data, known } = await fetchFamilyInvite(inv.code);
+      return data || !known ? { invite: { kind: 'family', code: inv.code }, error: null } : { invite: null, error: invalid };
+    }
     // 8 characters: a fan's code or a coach's.
     if (inv.kind !== 'coach' && (await checkFanCode(inv.code)).ok) return { invite: { kind: 'fan', code: inv.code }, error: null };
     if (inv.kind !== 'fan' && !isFan) {
       const { data, known } = await fetchCoachInvite(inv.code);
       if (data || !known) return { invite: { kind: 'coach', code: inv.code, coachName: data?.display_name }, error: null };
     }
-    return { invite: null, error: "That invite code isn't valid or was already used. If you already joined with it, tap Sign in instead. Otherwise check the code, or ask for a new invite." };
+    return { invite: null, error: invalid };
   };
   const selectFor = (inv: Invite) => { setCode(inv.code); setIsFan(inv.kind === 'fan'); setAccountType('parent'); };
 
@@ -177,18 +192,17 @@ export default function AuthScreen() {
       setMessage({ text: 'Please enter both email and password.', type: 'error' });
       return;
     }
+    if (!ageOk()) return;
     setLoading(true);
     try {
       if (isSignUp) {
         savePendingMarketing(marketing, 'signup_email'); // recorded once the new profile loads
         const { ok, invite } = await prepareInvite();
         if (!ok) { setLoading(false); return; }
-        const { error } = await signUp(email.trim(), password, invite ? 'parent' : accountType, invite?.kind === 'fan' ? invite.code : undefined);
+        // Remembered first, so it's applied before the app picks their first screen.
+        if (invite?.kind === 'family') rememberInviteCode(invite.code);
+        const { error } = await signUp(email.trim(), password, invite ? 'parent' : accountType, invite?.kind === 'fan' ? invite.code : undefined, ageLabel);
         if (error) { setLoading(false); setMessage({ text: `Sign up error: ${error}`, type: 'error' }); return; }
-        if (invite?.kind === 'family') {
-          const { error: inviteError } = await acceptInvite(invite.code);
-          if (inviteError) { setLoading(false); setMessage({ text: `Account created but invite failed: ${inviteError}`, type: 'error' }); return; }
-        }
         setLoading(false);
         setMessage({ text: 'Account created! Check your email for a confirmation link, then sign in.', type: 'success' });
         setIsSignUp(false);
@@ -208,9 +222,10 @@ export default function AuthScreen() {
 
   const handleGoogleSignIn = async () => {
     setMessage(null);
+    if (!ageOk()) return;
     setGoogleLoading(true);
     // Google can't carry the Coach choice itself — pass it so it's applied after sign-in.
-    if (isSignUp) savePendingMarketing(marketing, 'signup_google');
+    if (isSignUp) { savePendingMarketing(marketing, 'signup_google'); savePendingAgeConfirm(ageLabel); }
     const { ok, invite } = await prepareInvite();
     if (!ok) { setGoogleLoading(false); return; }
     if (invite?.kind === 'family') rememberInviteCode(invite.code);
@@ -384,6 +399,10 @@ export default function AuthScreen() {
                 </Text>
               </Pressable>
             </View>
+          )}
+
+          {isSignUp && (
+            <ConfirmCheckbox dark label={ageLabel} checked={ageConfirmed === ageLabel} onChange={(v) => setAgeConfirmed(v ? ageLabel : null)} />
           )}
 
           {/* Sign in with Apple — Apple's own button, above Google (iPhone only) */}

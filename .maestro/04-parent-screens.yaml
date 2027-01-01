@@ -7,13 +7,10 @@ env: { EMAIL: "${QA_PARENT_EMAIL}", PASSWORD: "${QA_PARENT_PASSWORD}" }
 - extendedWaitUntil: { visible: ".*Coming up.*", timeout: 30000 }
 - openLink: "rally://lessons"
 - tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
-- assertVisible: '.*Have a coach link\?.*'
+- scrollUntilVisible: { element: '.*Have a coach link\?.*' }
 - openLink: "rally://coaching"
 - tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
 - assertVisible: ".*My Coaches.*"
-- openLink: "rally://settings/payments"
-- tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
-- assertVisible: ".*Payment method.*"
 - openLink: "rally://settings/trusted-emails"
 - tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
 - assertVisible: ".*My Email Addresses.*"

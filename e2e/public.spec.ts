@@ -129,7 +129,7 @@ async function mockInvites(page: import('@playwright/test').Page, answers: Recor
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 200, headers });
     return fn && fn in answers ? route.fulfill({ status: 200, headers, json: answers[fn] }) : route.abort();
   });
-  await page.route(/testflight\.apple\.com|apps\.apple\.com/, (route) => route.fulfill({ contentType: 'text/html', body: 'app store' }));
+  await page.route(/rally-hub\.com\/get$/, (route) => route.fulfill({ contentType: 'text/html', body: 'app store' }));
 }
 
 for (const [name, path, heading] of [
@@ -143,7 +143,7 @@ for (const [name, path, heading] of [
     await expect(page.getByText(heading)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue on the web' })).toBeVisible();
     await page.getByRole('button', { name: 'Get the free app' }).click();
-    await expect(page).toHaveURL(/testflight\.apple\.com|apps\.apple\.com/);
+    await expect(page).toHaveURL(/rally-hub\.com\/get$/);
     await page.goto('/privacy'); // back on our site to read what was copied
     expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toBe(path.split('/').pop());
   });
@@ -198,9 +198,13 @@ test('sign-up with a code: a bad one is refused, a co-parent code goes through',
   await page.getByPlaceholder('••••••••').fill('made-up-password-1');
   await page.getByLabel('Invite code').fill('ZZ99ZZ99');
   await page.getByText('Create Account', { exact: true }).last().click();
+  await expect(page.getByText(/confirm your age/)).toBeVisible(); // 18+ box comes first
+  await page.getByRole('checkbox', { name: "I'm 18 or older.", exact: true }).click();
+  await page.getByText('Create Account', { exact: true }).last().click();
   await expect(page.getByText(/isn't valid or was already used/)).toBeVisible();
   expect(signUps).toBe(0);
   await page.getByLabel('Invite code').fill('A1B2 C3D4 E5F6');
+  await page.getByRole('checkbox', { name: /athlete 13 or older/ }).click(); // new wording must be ticked again
   await page.getByText('Create Account', { exact: true }).last().click();
   await expect.poll(() => signUps).toBeGreaterThan(0);
 });
@@ -215,5 +219,11 @@ test('share page: another family can get the app or sign up, no code', async ({ 
   await expect(page.getByLabel('Invite code')).toHaveValue('');
   await page.goto('/share');
   await page.getByRole('button', { name: 'Get the free app' }).click();
-  await expect(page).toHaveURL(/testflight\.apple\.com|apps\.apple\.com/);
+  await expect(page).toHaveURL(/rally-hub\.com\/get$/);
+});
+
+test('/get forwards to the app download', async ({ request }) => {
+  const res = await request.get('/get', { maxRedirects: 0 });
+  expect([302, 307]).toContain(res.status());
+  expect(res.headers().location).toMatch(/testflight\.apple\.com|apps\.apple\.com/);
 });

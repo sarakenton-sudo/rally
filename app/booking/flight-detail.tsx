@@ -3,6 +3,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import { useReadOnly } from '@/lib/useReadOnly';
 import { useSeasonStore } from '@/stores/useSeasonStore';
 import { useIconColors } from '@/lib/colors';
 import { tapLight } from '@/lib/haptics';
@@ -49,6 +50,7 @@ function DetailRow({ icon, label, value, mono, onCopy }: {
 export default function FlightDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const ic = useIconColors();
+  const readOnly = useReadOnly();
   const { refresh } = useDataRefresh();
   const flightBookings = useSeasonStore((s) => s.flightBookings);
   const tournaments = useSeasonStore((s) => s.tournaments);
@@ -100,9 +102,9 @@ export default function FlightDetailScreen() {
           <Ionicons name="chevron-back" size={24} color={ic.muted} />
         </Pressable>
         <Text className="text-lg font-bold text-bark dark:text-cream">Flight Details</Text>
-        <Pressable onPress={() => router.push({ pathname: '/booking/add-flight', params: { editId: booking.id } })} className="p-1">
+        {readOnly ? <View style={{ width: 30 }} /> : <Pressable accessibilityLabel="Edit booking" onPress={() => router.push({ pathname: '/booking/add-flight', params: { editId: booking.id } })} className="p-1">
           <Ionicons name="create-outline" size={22} color="#3B82B0" />
-        </Pressable>
+        </Pressable>}
       </View>
 
       <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 40 }}>
@@ -196,6 +198,7 @@ export default function FlightDetailScreen() {
 
         {/* Action buttons */}
         <View className="mx-4 mt-4 gap-3">
+          {!readOnly && <>
           <Pressable
             className="bg-purple-600 rounded-xl py-3.5 flex-row items-center justify-center active:opacity-80"
             onPress={() => router.push({ pathname: '/booking/add-flight', params: { editId: booking.id } })}
@@ -211,6 +214,7 @@ export default function FlightDetailScreen() {
             <Ionicons name="trash-outline" size={18} color="#dc2626" />
             <Text className="text-sm font-semibold text-red-600 ml-2">Delete</Text>
           </Pressable>
+          </>}
         </View>
       </ScrollView>
     </SafeAreaView>

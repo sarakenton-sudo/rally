@@ -39,6 +39,8 @@ const call = (fn, { jwt = ANON, body, method = 'POST', headers = {}, query = '' 
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
   });
 const expectStatus = async (res, ...codes) => codes.includes(res.status) || `got ${res.status}: ${(await res.text()).slice(0, 120)}`;
+// In-app payments are off in 1.0, so these functions refuse everyone.
+const paymentsOff = async (res) => (res.status === 403 && /payments_disabled/.test(await res.clone().text())) || null;
 const FAKE = '00000000-0000-4000-8000-000000000000';
 
 // ── 1. Edge functions refuse callers who aren't signed in ───────────────────
@@ -47,7 +49,7 @@ for (const [fn, body] of [
   ['payment-method', { action: 'get' }], ['stripe-connect', { action: 'status' }],
   ['refund-booking', { booking_id: FAKE }], ['notify-booking-change', { booking_id: FAKE, change: 'cancelled' }],
   ['notify-coach-request', { request_id: FAKE }], ['announce-slots', { slot_ids: [FAKE], message: 'qa' }],
-]) await check(`${fn} → 401`, async () => expectStatus(await call(fn, { body }), 401));
+]) await check(`${fn} → 401`, async () => { const r = await call(fn, { body }); return (await paymentsOff(r)) ?? expectStatus(r, 401); });
 
 await check('charge-due-bookings without the cron secret → 403', async () => expectStatus(await call('charge-due-bookings'), 401, 403));
 await check('stripe-webhook without a Stripe signature → 400', async () =>
@@ -89,7 +91,7 @@ if (process.env.QA_COACH_SLUG) {
 
 // ── 3. Signed-in accounts ───────────────────────────────────────────────────
 const parent = await signIn('PARENT').catch((e) => (bad('parent sign-in', e.message), null));
-const viewer = await signIn('VIEWER').catch((e) => (bad('view-only co-parent sign-in', e.message), null));
+const viewer = await signIn('VIEWER').catch((e) => (skipped('view-only co-parent', `${e.message}; covered by roles.mjs`), null));
 const coadmin = await signIn('COADMIN').catch((e) => (bad('co-admin sign-in', e.message), null));
 const athlete = await signIn('ATHLETE').catch((e) => (bad('athlete sign-in', e.message), null));
 const coach = await signIn('COACH').catch((e) => (bad('coach sign-in', e.message), null));
@@ -99,7 +101,7 @@ section('Parent A');
 if (parent) {
   const athletes = await ids(parent, 'athletes');
   await check('sees their athletes', () => athletes.length > 0 || 'no athletes');
-  await check('payment-method get → 200 (L-12)', async () => expectStatus(await call('payment-method', { jwt: parent.jwt, body: { action: 'get' } }), 200));
+  await check('payment-method get → 200 (L-12)', async () => { const r = await call('payment-method', { jwt: parent.jwt, body: { action: 'get' } }); return (await paymentsOff(r)) ?? expectStatus(r, 200); });
   await check("can't notify about someone else's booking → 404", async () =>
     expectStatus(await call('notify-booking-change', { jwt: parent.jwt, body: { booking_id: FAKE, change: 'cancelled' } }), 404));
   await check("can't announce as a coach → 403", async () =>
@@ -161,7 +163,7 @@ if (coach) {
       const { data } = await coach.c.from('bookings').select('id').neq('coach_id', me.id).limit(1);
       return !data?.length || 'other coaches’ bookings visible';
     });
-    await check('stripe-connect status → 200 (C-25)', async () => expectStatus(await call('stripe-connect', { jwt: coach.jwt, body: { action: 'status' } }), 200));
+    await check('stripe-connect status → 200 (C-25)', async () => { const r = await call('stripe-connect', { jwt: coach.jwt, body: { action: 'status' } }); return (await paymentsOff(r)) ?? expectStatus(r, 200); });
     await check('announce with no message → 400 (not sent)', async () =>
       expectStatus(await call('announce-slots', { jwt: coach.jwt, body: { slot_ids: [], message: '' } }), 400));
     if (parent) await check("parent can't read this coach's client list", async () =>

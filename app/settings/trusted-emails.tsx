@@ -10,6 +10,10 @@ import { useDataRefresh } from '@/providers/DataProvider';
 import { useIconColors } from '@/lib/colors';
 import { tapLight, notifySuccess, notifyError } from '@/lib/haptics';
 
+// Alert.alert shows nothing on the web.
+const showAlert = (title: string, msg: string) =>
+  Platform.OS === 'web' ? window.alert(`${title}\n${msg}`) : Alert.alert(title, msg);
+
 export default function TrustedEmailsScreen() {
   const ic = useIconColors();
   const adminConfig = useSeasonStore((s) => s.adminConfig);
@@ -23,15 +27,15 @@ export default function TrustedEmailsScreen() {
   const handleAdd = async () => {
     const email = newEmail.trim().toLowerCase();
     if (!email) {
-      Alert.alert('Missing Email', 'Please enter an email address.');
+      showAlert('Missing Email', 'Please enter an email address.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      Alert.alert('Invalid Email', 'Please enter a valid email address.');
+      showAlert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
     if (trustedEmails.includes(email)) {
-      Alert.alert('Already Added', 'This email is already in your list.');
+      showAlert('Already Added', 'This email is already in your list.');
       setNewEmail('');
       return;
     }
@@ -39,7 +43,7 @@ export default function TrustedEmailsScreen() {
     if (!adminConfig) {
       // Family settings not loaded (or this login has none) — used to throw
       // after setSaving(true) and leave the button stuck on "Adding...".
-      Alert.alert("Couldn't add email", 'Your family settings haven\'t loaded yet. Pull down to refresh on Home, then try again.');
+      showAlert("Couldn't add email", 'Your family settings haven\'t loaded yet. Pull down to refresh on Home, then try again.');
       return;
     }
 
@@ -48,7 +52,7 @@ export default function TrustedEmailsScreen() {
       const updated = [...trustedEmails, email];
       const { error } = await updateAdminConfig(adminConfig.id, { trusted_sender_emails: updated } as any);
       if (error) {
-        Alert.alert("Couldn't add email", error.message);
+        showAlert("Couldn't add email", error.message);
         notifyError();
       } else {
         setAdminConfig({ ...adminConfig, trusted_sender_emails: updated });
@@ -56,30 +60,28 @@ export default function TrustedEmailsScreen() {
         setNewEmail('');
       }
     } catch (err: any) {
-      Alert.alert("Couldn't add email", err?.message ?? 'Check your connection and try again.');
+      showAlert("Couldn't add email", err?.message ?? 'Check your connection and try again.');
       notifyError();
     } finally {
       setSaving(false);
     }
   };
 
+  const remove = async (email: string) => {
+    if (!adminConfig) return;
+    const updated = trustedEmails.filter((e) => e !== email);
+    const { error } = await updateAdminConfig(adminConfig.id, { trusted_sender_emails: updated } as any);
+    if (error) showAlert("Couldn't remove email", error.message);
+    else {
+      setAdminConfig({ ...adminConfig, trusted_sender_emails: updated });
+      tapLight();
+    }
+  };
   const handleRemove = (email: string) => {
+    if (Platform.OS === 'web') { if (window.confirm(`Remove ${email}?`)) remove(email); return; }
     Alert.alert('Remove Email', `Remove ${email}?`, [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          if (!adminConfig) return;
-          const updated = trustedEmails.filter((e) => e !== email);
-          const { error } = await updateAdminConfig(adminConfig.id, { trusted_sender_emails: updated } as any);
-          if (error) Alert.alert("Couldn't remove email", error.message);
-          else {
-            setAdminConfig({ ...adminConfig, trusted_sender_emails: updated });
-            tapLight();
-          }
-        },
-      },
+      { text: 'Remove', style: 'destructive', onPress: () => remove(email) },
     ]);
   };
 
@@ -122,7 +124,7 @@ export default function TrustedEmailsScreen() {
                     <Ionicons name="mail" size={16} color="#3B82B0" />
                   </View>
                   <Text className="text-sm text-bark dark:text-cream flex-1">{email}</Text>
-                  <Pressable onPress={() => handleRemove(email)} className="p-2 active:opacity-60">
+                  <Pressable onPress={() => handleRemove(email)} className="p-2 active:opacity-60" accessibilityRole="button" accessibilityLabel={`Remove ${email}`}>
                     <Ionicons name="close-circle" size={20} color="#ef4444" />
                   </Pressable>
                 </View>

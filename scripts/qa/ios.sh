@@ -4,7 +4,7 @@
 #   npm run test:ios -- --build rebuild the app from current code first
 #   npm run test:ios -- --include-tags parent   only some flows (public, parent, coach, coadmin, athlete)
 cd "$(dirname "$0")/../.." || exit 1
-set -a; [ -f .env.qa ] && . ./.env.qa; set +a
+set -a; [ -f .env.qa ] && . ./.env.qa; . scripts/qa/ios-env.sh; set +a   # viewer/fan flows need: node scripts/qa/roles.mjs setup
 
 JH=$(ls -d "$HOME"/.local/jdk/*/Contents/Home 2>/dev/null | head -1)
 [ -n "$JH" ] && export JAVA_HOME="$JH" && export PATH="$JH/bin:$PATH"

@@ -8,7 +8,10 @@ import { getAppleCredential, storeAppleAuthorizationCode, isAppleRelayEmail } fr
 import type { Session, User } from '@supabase/supabase-js';
 import type { UserProfile, AccountType } from '@/types/database';
 import { resetStores } from '@/lib/resetStores';
+import { useSeasonStore } from '@/stores/useSeasonStore';
+import { showToast } from '@/components/Toast';
 import { applyPendingMarketing } from '@/lib/marketing';
+import { applyPendingAgeConfirm } from '@/lib/ageConfirm';
 import { takeFanCode, acceptFanInvite, parseFanCode } from '@/lib/fan';
 import { takeInviteCode } from '@/lib/pendingInvite';
 
@@ -18,7 +21,7 @@ interface AuthContextType {
   userProfile: UserProfile | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signUp: (email: string, password: string, accountType?: AccountType, fanCode?: string) => Promise<{ error: string | null }>;
+  signUp: (email: string, password: string, accountType?: AccountType, fanCode?: string, ageConfirmed?: string) => Promise<{ error: string | null }>;
   signInWithGoogle: (accountType?: AccountType) => Promise<{ error: string | null }>;
   signInWithApple: (accountType?: AccountType) => Promise<{ error: string | null; isNewRelayUser?: boolean }>;
   signOut: () => Promise<void>;
@@ -82,7 +85,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const validatedRef = useRef(false);
   const userIdRef = useRef<string | null>(null); // account whose data the stores hold
 
-  const fetchUserProfile = async (userId: string) => {
+  // One at a time: sign-up can trigger this twice, and the second must not route
+  // the person before the first has finished applying their invite.
+  const profileQueue = useRef<Promise<void>>(Promise.resolve());
+  const fetchUserProfile = (userId: string): Promise<void> => {
+    const next = profileQueue.current.then(() => loadUserProfile(userId));
+    profileQueue.current = next.catch(() => {});
+    return next;
+  };
+
+  const loadUserProfile = async (userId: string) => {
     const { data, error } = await supabase
       .from('user_profiles')
       .select('*')
@@ -120,8 +132,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         : await (supabase.rpc as any)('accept_athlete_invite', { code: invite }).then(
             ({ data: res, error: e }: any) => ({ error: e?.message ?? ((res as any)?.success ? null : (res as any)?.error ?? 'invite failed') }),
           );
-      if (r.error) console.warn('[Auth] invite code not applied:', r.error);
-      else {
+      if (r.error) {
+        console.warn('[Auth] invite code not applied:', r.error);
+        showToast(`Your invite wasn't applied: ${r.error}`);
+      } else {
+        // The family's data loaded before this login could see it. Reload before
+        // routing, or a co-parent looks like a new parent and gets family setup.
+        useSeasonStore.getState().requestReload();
         const { data: again } = await supabase.from('user_profiles').select('*').eq('id', userId).single();
         if (again) profile = again as UserProfile;
       }
@@ -129,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUserProfile(profile);
     // Marketing checkbox from sign-up (email or Google) — recorded once.
     applyPendingMarketing().catch(() => {});
+    applyPendingAgeConfirm();
   };
 
   useEffect(() => {
@@ -202,13 +220,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null };
   };
 
-  const signUp = async (email: string, password: string, accountType: AccountType = 'parent', fanCode?: string) => {
+  const signUp = async (email: string, password: string, accountType: AccountType = 'parent', fanCode?: string, ageConfirmed?: string) => {
     const { error } = await supabase.auth.signUp({
       email,
       password,
       // A fan's code rides on the account, so it's applied at first sign-in
       // even after the email confirmation round-trip.
-      options: { data: { account_type: accountType, ...(fanCode ? { fan_code: fanCode } : {}) } },
+      options: { data: { account_type: accountType, ...(fanCode ? { fan_code: fanCode } : {}), ...(ageConfirmed ? { age_confirmed: ageConfirmed, age_confirmed_at: new Date().toISOString() } : {}) } },
     });
     return { error: error?.message ?? null };
   };

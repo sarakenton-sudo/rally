@@ -8,7 +8,7 @@ import SeasonSwitcher from '@/components/SeasonSwitcher';
 import QuickAddSheet from '@/components/QuickAddSheet';
 import AiConsentPrompt from '@/components/AiConsentPrompt';
 import { CORAL } from '@/lib/colors';
-import { useAuth } from '@/providers/AuthProvider';
+import { useReadOnly } from '@/lib/useReadOnly';
 
 const logoWhite = require('@/assets/images/rallyhub_lockup_white.png');
 
@@ -67,8 +67,8 @@ const hidden = { href: null } as const;
  */
 export default function TabLayout() {
   const [addOpen, setAddOpen] = useState(false);
-  // Athlete logins are view-only: no center + button.
-  const readOnly = useAuth().userProfile?.role === 'athlete';
+  // Athletes and view-only co-parents: no center + button.
+  const readOnly = useReadOnly();
   const icon = (name: keyof typeof Ionicons.glyphMap) => ({ color, size }: { color: string; size: number }) => <Ionicons name={name} size={size} color={color} />;
   return (
     <View style={{ flex: 1 }}>

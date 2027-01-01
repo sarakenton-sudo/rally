@@ -25,9 +25,6 @@ env: { EMAIL: "${QA_COACH_EMAIL}", PASSWORD: "${QA_COACH_PASSWORD}" }
 - openLink: "rally://coach/policies"
 - tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
 - assertVisible: '.*Terms \& Release.*'
-- openLink: "rally://coach/payments"
-- tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
-- assertVisible: ".*When families are charged.*"
 - openLink: "rally://coach/unpaid"
 - tapOn: { text: "Open", optional: true }   # iOS "Open in RallyHUB?"
 - assertVisible: "Record a payment|All paid up"

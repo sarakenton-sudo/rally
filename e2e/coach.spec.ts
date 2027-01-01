@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, openPlus, watchErrors } from './helpers';
+import { ready, openPlus, watchErrors, paymentsOn } from './helpers';
 
 // Coach D on the website. Read-only.
 test.beforeEach(() => test.skip(!ready('coach'), 'Set QA_COACH_EMAIL / QA_COACH_PASSWORD in .env.qa'));
@@ -33,7 +33,7 @@ test('every coach screen opens (C-02…C-27)', async ({ page }) => {
   const done = watchErrors(page);
   const screens: [string, RegExp | string][] = [
     ['/coach-schedule', 'Schedule'], ['/coach-clients', 'Clients'], ['/business', 'Your business'],
-    ['/coach/booking-page', 'Booking Page'], ['/coach/policies', 'Terms & Release'], ['/coach/payments', 'Earnings'],
+    ['/coach/booking-page', 'Booking Page'], ['/coach/policies', 'Terms & Release'], ...(paymentsOn ? [['/coach/payments', 'Earnings'] as [string, string]] : []),
     ['/coach/unpaid', /Record a payment|All paid up/], ['/coach/book-family', 'Book a lesson'],
     ['/coach/announce', /Announce open times/], ['/coach/facilities', /Facilit/], ['/coach/session-types', /Session Types|session types/],
     ['/coach/availability', /Availability|Open/], ['/coach/requests', /Request/],
@@ -53,6 +53,7 @@ test('schedule offers the Google Calendar feed (C-24)', async ({ page }) => {
 
 test('payment settings show both choices (C-26)', async ({ page }) => {
   await page.goto('/coach/payments');
+  if (!paymentsOn) { await expect(page).toHaveURL(/\/today/); return; } // 1.0: paid directly
   await expect(page.getByText('When families are charged')).toBeVisible();
   await expect(page.getByText('Card processing fees')).toBeVisible();
 });

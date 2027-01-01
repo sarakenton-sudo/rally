@@ -23,6 +23,7 @@ export default defineConfig({
     { name: 'parent', testMatch: /parent\.spec\.ts/, dependencies: ['setup'], use: { ...devices['Desktop Chrome'], ...role('parent') } },
     { name: 'coach', testMatch: /coach\.spec\.ts/, dependencies: ['setup'], use: { ...devices['Desktop Chrome'], ...role('coach') } },
     { name: 'family', testMatch: /family\.spec\.ts/, dependencies: ['setup'], use: { ...devices['Desktop Chrome'] } },
+    { name: 'roles', testMatch: /roles\.spec\.ts/, dependencies: ['setup'], use: { ...devices['Desktop Chrome'] } },
     // Sign-out runs last: it ends the parent session the other specs share.
     { name: 'signout', testMatch: /signout\.spec\.ts/, dependencies: ['parent', 'family'], use: { ...devices['Desktop Chrome'], ...role('parent') } },
   ],

@@ -9,6 +9,8 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
 import { showToast } from '@/components/Toast';
 import { notifySuccess } from '@/lib/haptics';
+import ConfirmCheckbox from '@/components/ConfirmCheckbox';
+import { athleteConfirm } from '@/lib/ageConfirm';
 
 interface PendingInvite { id: string; email: string; invite_code: string; created_at: string }
 
@@ -27,6 +29,7 @@ export default function AthleteAccountCard({ athleteId, firstName, hasLogin }: {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState('');
+  const [ageOk, setAgeOk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +51,7 @@ export default function AthleteAccountCard({ athleteId, firstName, hasLogin }: {
   const submit = async () => {
     const to = email.trim().toLowerCase();
     if (!EMAIL_RE.test(to)) { setError('Enter a valid email address.'); return; }
+    if (!ageOk) { setError(`Tick the box to confirm ${firstName} is 13 or older.`); return; }
     if (!user) return;
     setBusy(true); setError(null);
     let code = invite?.invite_code;
@@ -64,6 +68,7 @@ export default function AthleteAccountCard({ athleteId, firstName, hasLogin }: {
       if (e) { setBusy(false); setError(e.message); return; }
       code = (data as { invite_code: string }).invite_code;
     }
+    track('athlete_age_confirmed', { athlete_id: athleteId, text: athleteConfirm(firstName) });
     await sendEmail(to, code!).catch(() => {});
     setBusy(false); setEditing(false);
     notifySuccess();
@@ -134,8 +139,9 @@ export default function AthleteAccountCard({ athleteId, firstName, hasLogin }: {
             className="bg-cream dark:bg-bark rounded-lg px-3 py-2.5 text-sm text-bark dark:text-cream border border-parchment dark:border-rally-900"
             accessibilityLabel={`${firstName}'s email`}
           />
-          {error ? <Text className="text-xs text-red-600 mt-1">{error}</Text> : null}
-          <View className="flex-row mt-2" style={{ gap: 8 }}>
+          <View className="mt-3"><ConfirmCheckbox label={athleteConfirm(firstName)} checked={ageOk} onChange={(v) => { setAgeOk(v); setError(null); }} /></View>
+          {error ? <Text className="text-xs text-red-600 mb-1">{error}</Text> : null}
+          <View className="flex-row" style={{ gap: 8 }}>
             <Pressable onPress={submit} disabled={busy} className="rounded-lg px-4 py-2 bg-rally-600 active:opacity-80">
               <Text className="text-xs font-bold text-white">{busy ? 'Sending…' : invite ? 'Save & resend' : 'Send invite'}</Text>
             </Pressable>

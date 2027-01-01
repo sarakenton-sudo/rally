@@ -1,5 +1,5 @@
 import { track } from '@/lib/track-event';
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
 import { useSeasonStore } from '@/stores/useSeasonStore';
@@ -50,9 +50,15 @@ export function useSupabaseData() {
   } = useSeasonStore();
 
   const { setGuests, setTournamentGuests } = useGuestStore();
+  const reloadToken = useSeasonStore((s) => s.reloadToken);
+  const runRef = useRef(0);
 
   const fetchAll = useCallback(async () => {
     if (!isConfigured || !user) return;
+    // A newer load, or an invite accepted meanwhile, makes this one out of date.
+    const run = ++runRef.current;
+    const token = useSeasonStore.getState().reloadToken;
+    const stale = () => run !== runRef.current || token !== useSeasonStore.getState().reloadToken;
 
     setIsLoading(true);
     setLoading(true);
@@ -123,6 +129,7 @@ export function useSupabaseData() {
           .select('*'),
       ]);
 
+      if (stale()) return;
       if (tournamentsRes.error) throw tournamentsRes.error;
       if (hotelsRes.error) throw hotelsRes.error;
       if (flightsRes.error) throw flightsRes.error;
@@ -171,6 +178,7 @@ export function useSupabaseData() {
           .select('*')
           .neq('user_id', user.id)
           .limit(1);
+        if (stale()) return;
         if (sharedConfigs && sharedConfigs.length > 0) {
           config = sharedConfigs[0] as AdminConfig;
           setAdminConfig(config);
@@ -190,15 +198,17 @@ export function useSupabaseData() {
       console.error('Failed to fetch data:', err);
       setError(err.message ?? 'Failed to load data');
     } finally {
-      setIsLoading(false);
-      setLoading(false);
+      if (!stale()) {
+        setIsLoading(false);
+        setLoading(false);
+      }
     }
   }, [user]);
 
-  // Fetch on mount and when user changes
+  // Fetch on mount, when the user changes, and when their access changes
   useEffect(() => {
     fetchAll();
-  }, [fetchAll]);
+  }, [fetchAll, reloadToken]);
 
   return { isLoading, error, refresh: fetchAll, isConfigured };
 }

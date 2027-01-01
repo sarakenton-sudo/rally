@@ -44,6 +44,7 @@ yarn-error.*
 
 # QA
 .env.qa
+.env.reviewer
 e2e/.auth/
 e2e/report/
 test-results/

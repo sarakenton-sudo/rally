@@ -8,8 +8,13 @@ appId: com.rallyhub.app
 - extendedWaitUntil: { visible: ".*Sign In.*", timeout: 20000 }
 - tapOn: '.*you@example\.com.*'
 - inputText: ${EMAIL}
+- pressKey: Enter          # close the keyboard so the password box is where Maestro sees it
+- waitForAnimationToEnd
 - tapOn: ".*••••••••.*"
+- waitForAnimationToEnd
 - inputText: ${PASSWORD}
 - pressKey: Enter          # Return closes the keyboard (Maestro hideKeyboard fails on RN inputs)
-- tapOn: ".*Sign In.*"
-- tapOn: { text: ".*Not Now.*", optional: true }   # iOS "Save password?" sheet
+- waitForAnimationToEnd
+- tapOn: { text: "Sign In", index: 1 }   # 0 is the "Sign in" tab; matching ignores case
+- tapOn: { text: "Not Now", optional: true }   # iOS "Save password?" sheet
+- tapOn: { text: "Not now", optional: true }   # AI permission pop-up, first sign-in

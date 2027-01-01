@@ -13,6 +13,7 @@ import { useGuestStore } from '@/stores/useGuestStore';
 import { useDataRefresh } from '@/providers/DataProvider';
 import { useTeamEvents, deleteTournament as deleteTournamentDB, updateTournament as updateTournamentDB, deleteHotelBooking as deleteHotelBookingDB, deleteFlightBooking as deleteFlightBookingDB, deleteTeamEvent as deleteTeamEventDB } from '@/hooks/useSupabaseData';
 import { useAuth } from '@/providers/AuthProvider';
+import { useReadOnly } from '@/lib/useReadOnly';
 
 import GlobalAddFAB from '@/components/GlobalAddFAB';
 import { formatDateRange, countdownText, daysUntil } from '@/lib/dates';
@@ -142,8 +143,8 @@ export default function TournamentDetailScreen() {
   const { refresh, isRefreshing } = useDataRefresh();
 
 
-  const { user, userProfile } = useAuth();
-  const readOnly = userProfile?.role === 'athlete'; // athlete logins are view-only
+  const { user } = useAuth();
+  const readOnly = useReadOnly(); // athletes and view-only co-parents
   const removeTournament = useSeasonStore((s) => s.removeTournament);
   const updateTournamentStore = useSeasonStore((s) => s.updateTournament);
   const removeHotelBooking = useSeasonStore((s) => s.removeHotelBooking);
@@ -339,13 +340,13 @@ export default function TournamentDetailScreen() {
                           Venue
                         </Text>
                       </View>
-                      <Pressable
+                      {!readOnly && <Pressable
                         className="flex-row items-center active:opacity-70"
                         onPress={() => router.push({ pathname: '/tournament/edit', params: { editId: tournament.id } })}
                       >
                         <Ionicons name="create-outline" size={14} color="#16a34a" />
                         <Text className="text-xs font-semibold text-green-700 ml-1">Edit</Text>
-                      </Pressable>
+                      </Pressable>}
                     </View>
                     {hasVenue ? (
                       <>
@@ -382,7 +383,7 @@ export default function TournamentDetailScreen() {
                           </Text>
                         )}
                       </>
-                    ) : (
+                    ) : readOnly ? <Text className="text-xs text-stone text-center py-2">No venue yet</Text> : (
                       <Pressable
                         className="bg-white/70 dark:bg-bark-light rounded-xl p-4 border border-dashed border-green-200 dark:border-green-900 active:opacity-70"
                         onPress={() => router.push({ pathname: '/tournament/edit', params: { editId: tournament.id } })}
@@ -412,13 +413,13 @@ export default function TournamentDetailScreen() {
                           Schedule
                         </Text>
                       </View>
-                      <Pressable
+                      {!readOnly && <Pressable
                         className="flex-row items-center active:opacity-70"
                         onPress={() => router.push({ pathname: '/tournament/edit', params: { editId: tournament.id } })}
                       >
                         <Ionicons name="create-outline" size={14} color="#16a34a" />
                         <Text className="text-xs font-semibold text-green-700 ml-1">Edit</Text>
-                      </Pressable>
+                      </Pressable>}
                     </View>
                     <View className="bg-white/70 dark:bg-bark-light rounded-xl p-4 mb-2 border border-green-100 dark:border-green-900">
                       {/* Schedule link */}
@@ -509,7 +510,7 @@ export default function TournamentDetailScreen() {
                       )}
 
                       {/* Dormant state */}
-                      {!hasScheduleData && (
+                      {!hasScheduleData && !readOnly && (
                         <Pressable
                           className="active:opacity-70"
                           onPress={() => router.push({ pathname: '/tournament/edit', params: { editId: tournament.id } })}
@@ -757,7 +758,7 @@ export default function TournamentDetailScreen() {
                       />
                     </View>
                   ))}
-                  {!tournament.hotel_not_needed && hotels.length === 0 && (
+                  {!readOnly && !tournament.hotel_not_needed && hotels.length === 0 && (
                     <Pressable
                       className="bg-white/70 dark:bg-bark-light rounded-xl p-4 border border-dashed border-purple-200 dark:border-purple-900 items-center active:opacity-80"
                       onPress={() => router.push({ pathname: '/booking/add-hotel', params: { tournamentId: tournament.id } })}
@@ -823,7 +824,7 @@ export default function TournamentDetailScreen() {
                       ))}
                     </View>
                   ))}
-                  {!tournament.air_not_needed && flights.length === 0 && (
+                  {!readOnly && !tournament.air_not_needed && flights.length === 0 && (
                     <Pressable
                       className="bg-white/70 dark:bg-bark-light rounded-xl p-4 border border-dashed border-rally-200 dark:border-rally-900 items-center active:opacity-80"
                       onPress={() => router.push({ pathname: '/booking/add-flight', params: { tournamentId: tournament.id } })}
@@ -848,13 +849,13 @@ export default function TournamentDetailScreen() {
                         Team Events
                       </Text>
                     </View>
-                    <Pressable
+                    {!readOnly && <Pressable
                       className="flex-row items-center active:opacity-70"
                       onPress={() => router.push({ pathname: '/booking/add-team-event', params: { tournamentId: tournament.id } })}
                     >
                       <Ionicons name="add-circle-outline" size={16} color="#d97706" />
                       <Text className="text-xs font-semibold text-amber-600 ml-1">Add</Text>
-                    </Pressable>
+                    </Pressable>}
                   </View>
                   <View className="rounded-xl overflow-hidden mb-3">
                     <View className="h-1.5 bg-amber-500" />
@@ -989,13 +990,13 @@ export default function TournamentDetailScreen() {
                 Streaming
               </Text>
             </View>
-            <Pressable
+            {!readOnly && <Pressable
               className="flex-row items-center active:opacity-70"
               onPress={() => router.push({ pathname: '/tournament/add-stream', params: { tournamentId: tournament.id } })}
             >
               <Ionicons name="add-circle-outline" size={18} color="#3B82B0" />
               <Text className="text-xs font-semibold text-rally-600 ml-1">Add</Text>
-            </Pressable>
+            </Pressable>}
           </View>
           {tournament.streaming_links.length > 0 ? (
             tournament.streaming_links.map((link, i) => (

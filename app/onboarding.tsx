@@ -237,7 +237,6 @@ export default function OnboardingScreen() {
   const [coParentPermission, setCoParentPermission] = useState<'view' | 'manage'>('view');
 
   // Step 8: Athlete login
-  const [athleteLoginEmail, setAthleteLoginEmail] = useState('');
 
   // Email forwarding
   const [forwardAddressCopied, setForwardAddressCopied] = useState(false);
@@ -465,18 +464,7 @@ export default function OnboardingScreen() {
           } as any).then(() => {}).catch(() => {});
         }
 
-        // 5. Fire-and-forget: athlete invite
-        if (athleteLoginEmail.trim()) {
-          supabase.from('athlete_invites').insert({
-            inviter_id: user.id,
-            athlete_id: result.athlete_id!,
-            email: athleteLoginEmail.trim().toLowerCase(),
-            invite_type: 'athlete',
-            permission: 'view',
-          } as any).then(() => {}).catch(() => {});
-        }
-
-        // 6. Haptic + navigate
+        // 5. Haptic + navigate
         notifySuccess();
         console.log('[Onboarding] Setup complete, navigating to dashboard');
         router.replace('/(tabs)');
@@ -1226,19 +1214,10 @@ export default function OnboardingScreen() {
                 </Text>
               </View>
 
-              <View style={{ marginBottom: 16 }}>
-                <Text style={{ fontSize: 13, fontFamily: 'NunitoSans-SemiBold', color: '#1E3A5F', marginBottom: 6 }}>Athlete's Email</Text>
-                <TextInput
-                  value={athleteLoginEmail}
-                  onChangeText={setAthleteLoginEmail}
-                  placeholder="athlete@example.com"
-                  placeholderTextColor="#8FA8BF"
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  style={INPUT_STYLE}
-                />
-              </View>
+              {/* Invites need a grad year (the 13+ check), which setup doesn't ask for. */}
+              <Text style={{ fontSize: 13, fontFamily: 'NunitoSans-Regular', color: '#4A6E8A', lineHeight: 20 }}>
+                After setup, open their profile, add their grad year, then invite them from there. Athlete logins are for ages 13 and up.
+              </Text>
             </ScrollView>
 
             <View style={{ marginTop: 'auto', paddingBottom: 16, gap: 8 }}>
@@ -1252,11 +1231,6 @@ export default function OnboardingScreen() {
                 label="Finish Setup"
                 disabled={saving}
               />
-              {!athleteLoginEmail.trim() && (
-                <Pressable style={{ paddingVertical: 8, alignItems: 'center' }} className="active:opacity-70" onPress={() => { setFinishError(''); handleFinish(); }}>
-                  <Text style={{ fontSize: 13, color: '#4A6E8A', fontFamily: 'NunitoSans-Regular' }}>Skip & Finish</Text>
-                </Pressable>
-              )}
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <BackButton onPress={() => goTo(7)} />
                 <View style={{ flex: 1 }} />

@@ -4,6 +4,7 @@ import { SafeAreaView } from '@/components/SafeAreaView';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/providers/AuthProvider';
+import { useReadOnly } from '@/lib/useReadOnly';
 import { useIconColors } from '@/lib/colors';
 import { supabase } from '@/lib/supabase';
 import { useSeasonStore } from '@/stores/useSeasonStore';
@@ -16,6 +17,7 @@ import { getAppleCredential, storeAppleAuthorizationCode, isAppleRelayEmail } fr
 export default function AccountScreen() {
   const ic = useIconColors();
   const { user, userProfile } = useAuth();
+  const readOnly = useReadOnly();
   const { signOut } = useAuth();
   const adminConfig = useSeasonStore((s) => s.adminConfig);
 
@@ -302,12 +304,12 @@ export default function AccountScreen() {
             ))}
 
             {/* Invite button */}
-            <Pressable
+            {!readOnly && <Pressable
               className="bg-rally-600 rounded-xl py-3.5 items-center mt-1 active:opacity-80"
               onPress={() => router.push('/settings/invite-coparent')}
             >
               <Text className="text-sm font-semibold text-cream">Invite Admin or Athlete</Text>
-            </Pressable>
+            </Pressable>}
           </>
         )}
 

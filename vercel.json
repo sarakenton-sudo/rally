@@ -56,6 +56,11 @@
   ],
   "redirects": [
     {
+      "source": "/get",
+      "destination": "https://testflight.apple.com/join/cfEYHwkd",
+      "permanent": false
+    },
+    {
       "source": "/landing",
       "destination": "/",
       "permanent": true

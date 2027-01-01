@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ready, openPlus, watchErrors, writesOn, aiOn, creds } from './helpers';
+import { ready, openPlus, watchErrors, writesOn, aiOn, creds, paymentsOn } from './helpers';
 
 // Parent A on the website. Read-only unless QA_WRITES=1.
 test.beforeEach(() => test.skip(!ready('parent'), 'Set QA_PARENT_EMAIL / QA_PARENT_PASSWORD in .env.qa'));
@@ -18,7 +18,7 @@ test('every tab opens without errors (P-20)', async ({ page }) => {
   const done = watchErrors(page);
   for (const [path, text] of [
     ['/season', /Tournaments|Season/], ['/travel', /Travel|Hotel/], ['/athlete', /Athlete/],
-    ['/guests', /Guests|Invite/], ['/hub', /Settings|Account/], ['/family', /Co-parents & guests/],
+    ['/fans', /Invite a fan/], ['/hub', /Settings|Account/], ['/family', /Co-parents & fans/],
   ] as const) {
     await page.goto(path);
     await expect(page.getByText(text).locator('visible=true').first(), path).toBeVisible();
@@ -99,7 +99,7 @@ test('tab bar is Home · Schedule · + · Travel · Family', async ({ page }) =>
 test('Family tab: athletes, coaches, people, family logins', async ({ page }) => {
   const done = watchErrors(page);
   await page.goto('/family');
-  for (const t of ['Athletes', 'Coaches', 'Co-parents & guests', 'Family logins']) await expect(page.getByText(t, { exact: true }).first(), t).toBeVisible();
+  for (const t of ['Athletes', 'Coaches', 'Co-parents & fans', 'Family logins']) await expect(page.getByText(t, { exact: true }).first(), t).toBeVisible();
   await expect(page.getByLabel(/Invite (your|another) coach/).first()).toBeVisible();
   done();
 });
@@ -141,6 +141,11 @@ test('connect via the booking-page link (L-02)', async ({ page }) => {
 test('payments settings page (L-12)', async ({ page }) => {
   const done = watchErrors(page);
   await page.goto('/settings/payments');
+  if (!paymentsOn) { // 1.0: families pay coaches directly
+    await expect(page).toHaveURL(/\/hub/);
+    await expect(page.getByText(/Payment method/)).toHaveCount(0);
+    return;
+  }
   await expect(page.getByText('Payment method').first()).toBeVisible();
   await expect(page.getByText('Lesson payments').first()).toBeVisible();
   done();
@@ -160,11 +165,10 @@ test.describe('writes', () => {
     page.on('dialog', (d) => d.accept());
     await page.goto('/settings/trusted-emails');
     await page.getByPlaceholder('e.g. sara@quietstandardco.com').fill(email);
-    await page.getByText('Add Email Address').click();
+    await page.getByText('Add Email', { exact: true }).click();
     await expect(page.getByText(email)).toBeVisible();
     await expect(page.getByText(/Adding…|Adding\.\.\./)).toHaveCount(0);
-    // Remove: the row's trash button. Known web bug: Alert.alert is a no-op on web.
-    await page.getByText(email).locator('xpath=ancestor::div[1]').getByRole('button').last().click();
+    await page.getByLabel(`Remove ${email}`).click();
     await expect(page.getByText(email), 'remove did nothing on web (Alert.alert no-op)').toHaveCount(0);
   });
 });
@@ -172,7 +176,7 @@ test.describe('writes', () => {
 test('rally-hub.com/app (old email links) opens Home, not "screen doesn\'t exist"', async ({ page }) => {
   await page.goto('/app');
   await expect(page.getByText("This screen doesn't exist")).toHaveCount(0, { timeout: 10_000 });
-  await expect(page.getByText('Coming up').first()).toBeVisible();
+  await expect(page.getByText('Coming up').locator('visible=true').first()).toBeVisible();
 });
 
 // ── Guests are app-based (no SMS) ──
@@ -181,7 +185,7 @@ test('tournament Guests card: app followers + update box, no SMS', async ({ page
   const { data: t } = await db.from('tournaments').select('id').order('start_date', { ascending: false }).limit(1).maybeSingle();
   test.skip(!t, 'No tournaments');
   await page.goto(`/tournament/${t.id}`);
-  await expect(page.getByText('Guests & fans').first()).toBeVisible();
+  await expect(page.getByText('Fans', { exact: true }).locator('visible=true').first()).toBeVisible();
   await expect(page.getByLabel('Update for guests').first()).toBeVisible();
   await expect(page.getByText(/Send In-Person Details|Send Streaming Details/)).toHaveCount(0);
 });
@@ -203,6 +207,7 @@ test.describe('signed out', () => {
     await page.getByLabel('Invite code').fill('RALLY123');
     await page.getByPlaceholder('you@example.com').fill(`qa.fan.${Date.now()}@example.com`);
     await page.getByPlaceholder('••••••••').fill('Test123!x');
+    await page.getByRole('checkbox', { name: "I'm 18 or older.", exact: true }).click();
     await page.getByText(/^Create Account$|^Sign Up$/).locator('visible=true').first().click();
     await expect(page.getByText(/isn't valid or was already used/)).toBeVisible();
   });
@@ -224,10 +229,9 @@ test.describe('writes: games, lessons, seasons', () => {
     await page.goto('/fans');
     await page.getByLabel("Fan's name").fill('QA test fan');
     await page.getByLabel('Copy invite text').click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/enter code [A-Z0-9]{8}/);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/rally-hub\.com\/fan\/[A-Z0-9]{8}$/);
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('Hi QA test fan!');
-    expect(text).toMatch(/apps\.apple\.com|testflight\.apple\.com/);
     await expect(page.getByText('QA test fan').first()).toBeVisible();
     await db.from('fans').delete().eq('name', 'QA test fan');
   });
@@ -254,7 +258,7 @@ test.describe('writes: games, lessons, seasons', () => {
       const row = page.locator('[aria-label^="@ QA Westlake"]').locator('visible=true').first();
       await row.waitFor();
       await row.evaluate((el) => { let n: HTMLElement | null = el as HTMLElement; while (n && !(n.scrollWidth > n.clientWidth + 40 && getComputedStyle(n).overflowX !== 'visible')) n = n.parentElement; if (n) n.scrollLeft = 88; });
-      await page.getByLabel('Delete game').locator('visible=true').first().click();
+      await page.getByLabel('Delete game').locator('visible=true').last().click(); // the 2030 game is the last row
       await expect.poll(async () => (await db.from('team_events').select('id').eq('id', withAddr.id)).data?.length).toBe(0);
     } finally {
       await db.from('team_events').delete().in('id', [withAddr.id, noAddr.id]);
